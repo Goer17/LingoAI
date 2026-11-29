@@ -25,7 +25,7 @@ export function getLearningTask(id: string) {
 
 export function createLearningTask(
   type: LearningTask['type'],
-  meta?: { groupId?: string; groupName?: string },
+  meta?: { groupId?: string; groupName?: string; dailyDate?: string },
 ) {
   const now = new Date().toISOString();
   const task: LearningTask = {
@@ -39,6 +39,7 @@ export function createLearningTask(
     error: null,
     ...(meta?.groupId ? { groupId: meta.groupId } : {}),
     ...(meta?.groupName ? { groupName: meta.groupName } : {}),
+    ...(meta?.dailyDate ? { dailyDate: meta.dailyDate } : {}),
   };
 
   taskRepository.save(task);

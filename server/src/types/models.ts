@@ -138,6 +138,8 @@ export interface LearningTask {
   /** When a listening task was generated from a specific group/topic. */
   groupId?: string;
   groupName?: string;
+  /** Set on tasks created by the daily auto-quiz scheduler (YYYY-MM-DD). */
+  dailyDate?: string;
   scenario?: ScenarioData | null;
 }
 

@@ -1,7 +1,7 @@
 import { metaRepository } from '../db/repositories.js';
 import { listListeningEntries, listListeningGroups } from './listeningService.js';
 import { getSettings } from './settingsService.js';
-import { createLearningTask } from './taskService.js';
+import { createLearningTask, listLearningTasks } from './taskService.js';
 import { processListeningTask, processVocabularyTask } from '../routes/vocabulary.js';
 import type { ListeningGroup } from '../types/models.js';
 
@@ -41,6 +41,19 @@ const RUN_HOUR = 6;
 // 5-minute window so a restart at 06:02 still fires; the meta key dedupes.
 const RUN_MINUTES = 5;
 
+function previousDayLocal(dateString: string): string {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() - 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function hasUnfinishedDaily(date: string): boolean {
+  // Completed daily tasks are removed from learning_tasks when the quiz is
+  // finished, so any remaining pending/ready task means yesterday was not done.
+  return listLearningTasks().some((task) => task.dailyDate === date && task.status !== 'failed');
+}
+
 function todayLocal(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -64,10 +77,17 @@ function checkDue(): void {
   if (metaRepository.get(LAST_RUN_KEY) === today) {
     return;
   }
-  metaRepository.set(LAST_RUN_KEY, today);
 
+  const previous = previousDayLocal(today);
+  if (hasUnfinishedDaily(previous)) {
+    metaRepository.set(LAST_RUN_KEY, today);
+    console.log(`[daily-quiz] skipping ${today}: daily tasks from ${previous} are still unfinished`);
+    return;
+  }
+
+  metaRepository.set(LAST_RUN_KEY, today);
   console.log(`[daily-quiz] ${now.toISOString()} starting daily quiz generation`);
-  runDailyQuizzes();
+  runDailyQuizzes(today);
 }
 
 /** Active (not yet known) sentences in a topic. */
@@ -103,7 +123,7 @@ function pickLowestFamiliarityGroup(excludeGroupIds: Set<string>): ListeningGrou
 }
 
 /** Launch one listening quiz for a topic, or the whole pool when omitted. */
-function launchListeningQuiz(group?: ListeningGroup): void {
+function launchListeningQuiz(dailyDate: string, group?: ListeningGroup): void {
   const limits = settingsQuestionLimits();
 
   try {
@@ -113,25 +133,25 @@ function launchListeningQuiz(group?: ListeningGroup): void {
         return;
       }
       console.log(`[daily-quiz] listening quiz -> topic "${group.name}" (${group.id})`);
-      const task = createLearningTask('listening', { groupId: group.id, groupName: group.name });
+      const task = createLearningTask('listening', { groupId: group.id, groupName: group.name, dailyDate });
       void processListeningTask(task.id, group.id, limits.listening);
       return;
     }
 
     console.log('[daily-quiz] listening quiz -> whole pool');
-    const task = createLearningTask('listening');
+    const task = createLearningTask('listening', { dailyDate });
     void processListeningTask(task.id, undefined, limits.listening);
   } catch (error) {
     console.error('[daily-quiz] listening task failed to launch:', error instanceof Error ? error.message : error);
   }
 }
 
-function runDailyQuizzes(): void {
+function runDailyQuizzes(dailyDate: string): void {
   const limits = settingsQuestionLimits();
 
   // 1. Vocabulary: exactly one quiz task.
   try {
-    const task = createLearningTask('vocabulary');
+    const task = createLearningTask('vocabulary', { dailyDate });
     void processVocabularyTask(task.id, limits.vocabulary);
   } catch (error) {
     console.error('[daily-quiz] vocabulary task failed to launch:', error instanceof Error ? error.message : error);
@@ -140,17 +160,17 @@ function runDailyQuizzes(): void {
   // 2. Listening: always start with the fixed Default topic.
   const defaultGroup = listListeningGroups().find((group) => group.name === DEFAULT_GROUP_NAME) ?? null;
   if (defaultGroup) {
-    launchListeningQuiz(defaultGroup);
+    launchListeningQuiz(dailyDate, defaultGroup);
   } else {
     console.log('[daily-quiz] no Default listening topic found, using whole pool');
-    launchListeningQuiz();
+    launchListeningQuiz(dailyDate);
   }
 
   // 3. Listening: the topic with the lowest average familiarity, excluding Default.
   const excludeGroupIds = new Set<string>(defaultGroup ? [defaultGroup.id] : []);
   const lowestGroup = pickLowestFamiliarityGroup(excludeGroupIds);
   if (lowestGroup) {
-    launchListeningQuiz(lowestGroup);
+    launchListeningQuiz(dailyDate, lowestGroup);
   } else {
     console.log('[daily-quiz] no other listening topic with active sentences, second quiz skipped');
   }
