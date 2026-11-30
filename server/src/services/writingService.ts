@@ -17,6 +17,8 @@ function normalizeTopic(topic: WritingTopic): WritingTopic {
     kind: normalizeKind(topic.kind),
     note: typeof topic.note === 'string' ? topic.note : '',
     knowledgePoints: topic.knowledgePoints ?? [],
+    familiarity: typeof topic.familiarity === 'number' ? topic.familiarity : 0,
+    known: Boolean(topic.known),
   };
 }
 
@@ -49,6 +51,8 @@ export function addWritingTopic(title: string, kind: WritingTopicKind = 'topic')
     createdAt: now,
     updatedAt: now,
     knowledgePoints: [],
+    familiarity: 0,
+    known: false,
   };
 
   writingTopicRepository.save(topic);
@@ -90,6 +94,24 @@ export function updateWritingTopicNote(id: string, note: string) {
   const updated: WritingTopic = {
     ...topic,
     note,
+    updatedAt: new Date().toISOString(),
+  };
+
+  writingTopicRepository.save(updated);
+  return updated;
+}
+
+/** Store a new practice level (and the known flag) for one note. */
+export function updateWritingTopicFamiliarity(id: string, familiarity: number, known: boolean) {
+  const topic = getWritingTopicById(id);
+  if (!topic) {
+    return null;
+  }
+
+  const updated: WritingTopic = {
+    ...topic,
+    familiarity,
+    known,
     updatedAt: new Date().toISOString(),
   };
 

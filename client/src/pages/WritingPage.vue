@@ -86,6 +86,14 @@
             </div>
 
             <div class="expression-actions">
+              <button
+                class="button button-primary button-tight"
+                type="button"
+                :disabled="practising || !selected"
+                @click="handlePractice"
+              >
+                {{ practising ? 'Building…' : 'Practice' }}
+              </button>
               <button class="button button-secondary button-tight" type="button" @click="startRename">
                 Rename
               </button>
@@ -122,11 +130,14 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { api } from '@/services/api';
 import { useConfirmStore } from '@/stores/confirm';
 import { useWritingStore } from '@/stores/writing';
 import MarkdownNoteEditor from '@/components/MarkdownNoteEditor.vue';
 
 const store = useWritingStore();
+const router = useRouter();
 const confirm = useConfirmStore();
 
 const SAVE_DELAY_MS = 700;
@@ -141,6 +152,7 @@ const savedAt = ref(0);
 const renaming = ref(false);
 const titleDraft = ref('');
 const titleInputRef = ref<HTMLInputElement | null>(null);
+const practising = ref(false);
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -269,6 +281,26 @@ async function commitRename() {
     await store.rename(topic.id, title);
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to rename the title.';
+  }
+}
+
+/** Build a translation round from the open note and jump into it. */
+async function handlePractice() {
+  const topic = selected.value;
+  if (!topic || practising.value) {
+    return;
+  }
+
+  error.value = '';
+  practising.value = true;
+  try {
+    await persist();
+    const task = await api.createExpressionPractice(topic.id);
+    await router.push(`/expression-practice/${task.id}`);
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Failed to start practice.';
+  } finally {
+    practising.value = false;
   }
 }
 

@@ -1,5 +1,7 @@
 import { getStoredAccessToken, http, unwrap } from './http';
 import type {
+  ExpressionQuestion,
+  ExpressionRound,
   LearningTask,
   ListeningEntry,
   ListeningGroup,
@@ -28,7 +30,7 @@ export const api = {
   getSettings() {
     return unwrap<SettingsForm>(http.get('/settings'));
   },
-  saveSettings(payload: Pick<SettingsForm, 'models' | 'autoImageGeneration' | 'quizMaxQuestions' | 'autoDailyQuiz' | 'quizFeedbackSound'>) {
+  saveSettings(payload: Pick<SettingsForm, 'models' | 'autoImageGeneration' | 'quizMaxQuestions' | 'autoDailyQuiz' | 'quizFeedbackSound' | 'expressionMaxQuestions'>) {
     return unwrap<SettingsForm>(http.post('/settings', payload));
   },
   testModelEntry(category: 'language' | 'audio' | 'image', entryId: string) {
@@ -417,6 +419,22 @@ export const api = {
   },
   deleteTutorSession(id: string) {
     return unwrap<{ removed: boolean }>(http.post(`/tutor/sessions/${id}/delete`));
+  },
+  createExpressionPractice(topicId?: string) {
+    return unwrap<LearningTask>(http.post('/expression/practice', topicId ? { topicId } : {}));
+  },
+  getExpressionTask(taskId: string) {
+    return unwrap<{ task: LearningTask; round: ExpressionRound | null }>(
+      http.get(`/expression/tasks/${taskId}`),
+    );
+  },
+  submitExpressionAnswer(roundId: string, questionId: string, answer: string) {
+    return unwrap<{ round: ExpressionRound; question: ExpressionQuestion }>(
+      http.post(`/expression/rounds/${roundId}/answer`, { questionId, answer }),
+    );
+  },
+  finishExpressionRound(roundId: string) {
+    return unwrap<ExpressionRound>(http.post(`/expression/rounds/${roundId}/finish`));
   },
   listReadingCategories() {
     return unwrap<ReadingCategory[]>(http.get('/reading/categories'));

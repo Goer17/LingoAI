@@ -198,6 +198,8 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
         } | null | undefined;
         groupId?: string | undefined;
         groupName?: string | undefined;
+        dailyDate?: string | undefined;
+        roundId?: string | undefined;
         scenario?: {
             topicId: string;
             topicTitle: string;
@@ -226,6 +228,8 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
         } | null | undefined;
         groupId?: string | undefined;
         groupName?: string | undefined;
+        dailyDate?: string | undefined;
+        roundId?: string | undefined;
         scenario?: {
             topicId: string;
             topicTitle: string;
@@ -621,6 +625,8 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
         } | null | undefined;
         groupId?: string | undefined;
         groupName?: string | undefined;
+        dailyDate?: string | undefined;
+        roundId?: string | undefined;
         scenario?: {
             topicId: string;
             topicTitle: string;
@@ -649,6 +655,8 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
         } | null | undefined;
         groupId?: string | undefined;
         groupName?: string | undefined;
+        dailyDate?: string | undefined;
+        roundId?: string | undefined;
         scenario?: {
             topicId: string;
             topicTitle: string;
@@ -1044,6 +1052,8 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
         } | null | undefined;
         groupId?: string | undefined;
         groupName?: string | undefined;
+        dailyDate?: string | undefined;
+        roundId?: string | undefined;
         scenario?: {
             topicId: string;
             topicTitle: string;
@@ -1072,6 +1082,8 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
         } | null | undefined;
         groupId?: string | undefined;
         groupName?: string | undefined;
+        dailyDate?: string | undefined;
+        roundId?: string | undefined;
         scenario?: {
             topicId: string;
             topicTitle: string;

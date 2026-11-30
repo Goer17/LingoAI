@@ -322,6 +322,18 @@ export const api = {
     deleteTutorSession(id) {
         return unwrap(http.post(`/tutor/sessions/${id}/delete`));
     },
+    createExpressionPractice(topicId) {
+        return unwrap(http.post('/expression/practice', topicId ? { topicId } : {}));
+    },
+    getExpressionTask(taskId) {
+        return unwrap(http.get(`/expression/tasks/${taskId}`));
+    },
+    submitExpressionAnswer(roundId, questionId, answer) {
+        return unwrap(http.post(`/expression/rounds/${roundId}/answer`, { questionId, answer }));
+    },
+    finishExpressionRound(roundId) {
+        return unwrap(http.post(`/expression/rounds/${roundId}/finish`));
+    },
     listReadingCategories() {
         return unwrap(http.get('/reading/categories'));
     },

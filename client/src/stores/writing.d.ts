@@ -24,6 +24,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[], WritingTopic[] | {
         id: string;
         title: string;
@@ -44,6 +46,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[]>;
     loading: import("vue").Ref<boolean, boolean>;
     kind: import("vue").Ref<WritingTopicKind, WritingTopicKind>;
@@ -68,6 +72,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[]>;
     selected: import("vue").ComputedRef<{
         id: string;
@@ -89,6 +95,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     } | null>;
     fetchTopics: () => Promise<void>;
     addTitle: (title: string) => Promise<{
@@ -121,6 +129,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[], WritingTopic[] | {
         id: string;
         title: string;
@@ -141,6 +151,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[]>;
     loading: import("vue").Ref<boolean, boolean>;
     kind: import("vue").Ref<WritingTopicKind, WritingTopicKind>;
@@ -165,6 +177,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[]>;
     selected: import("vue").ComputedRef<{
         id: string;
@@ -186,6 +200,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     } | null>;
     fetchTopics: () => Promise<void>;
     addTitle: (title: string) => Promise<{
@@ -218,6 +234,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[], WritingTopic[] | {
         id: string;
         title: string;
@@ -238,6 +256,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[]>;
     loading: import("vue").Ref<boolean, boolean>;
     kind: import("vue").Ref<WritingTopicKind, WritingTopicKind>;
@@ -262,6 +282,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     }[]>;
     selected: import("vue").ComputedRef<{
         id: string;
@@ -283,6 +305,8 @@ export declare const useWritingStore: import("pinia").StoreDefinition<"writing",
                 createdAt: string;
             }[];
         }[];
+        familiarity: number;
+        known?: boolean | undefined;
     } | null>;
     fetchTopics: () => Promise<void>;
     addTitle: (title: string) => Promise<{

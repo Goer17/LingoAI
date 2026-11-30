@@ -3,23 +3,24 @@ import { listListeningEntries, listListeningGroups } from './listeningService.js
 import { getSettings } from './settingsService.js';
 import { createLearningTask, listLearningTasks } from './taskService.js';
 import { processListeningTask, processVocabularyTask } from '../routes/vocabulary.js';
+import { pickPracticeTopic, runPracticeTask } from './expressionPracticeService.js';
+import type { WritingTopic } from '../types/models.js';
 import type { ListeningGroup } from '../types/models.js';
 
 /**
  * Daily auto-quiz scheduler.
  *
- * When the `autoDailyQuiz` setting is on, the app creates three quizzes every
- * day at 06:00 server-local time:
- *   1. one vocabulary quiz, and
+ * When the `autoDailyQuiz` setting is on, the app creates every day at 06:00
+ * server-local time:
+ *   1. one vocabulary quiz,
  *   2. two listening quizzes — first from the fixed `Default` topic, then from
- *      the topic with the lowest average familiarity (excluding `Default`).
+ *      the topic with the lowest average familiarity (excluding `Default`), and
+ *   3. one expression round built from the lowest-familiarity grammar and topic
+ *      notes.
  * Runs as a light interval probe so no cron dependency is needed, and the last
  * successful run date is persisted in `app_meta` so a restart at 06:05 does not
  * fire twice.
  *
- * TODO(expression): auto-generate a daily Expression practice task here too,
- * once scenario practice gets a headless creation path. For now Expression is
- * intentionally skipped (see SettingPage "Daily Auto Quiz" toggle).
  */
 const DEFAULT_GROUP_NAME = 'Default';
 export function startDailyQuizScheduler(): void {
@@ -146,6 +147,25 @@ function launchListeningQuiz(dailyDate: string, group?: ListeningGroup): void {
   }
 }
 
+/**
+ * Expression practice: one round built from the lowest-familiarity grammar and
+ * topic notes, so the daily drill always targets the weakest material.
+ */
+function launchExpressionRound(dailyDate: string): void {
+  const picks: WritingTopic[] = ['grammar', 'topic']
+    .map((kind) => pickPracticeTopic(kind as 'grammar' | 'topic'))
+    .filter((topic): topic is WritingTopic => Boolean(topic));
+
+  if (picks.length === 0) {
+    console.log('[daily-quiz] expression: every note is already familiar, skipping');
+    return;
+  }
+
+  console.log(`[daily-quiz] expression practice -> ${picks.map((topic) => `"${topic.title}"`).join(' + ')}`);
+  const task = createLearningTask('expression', { dailyDate });
+  void runPracticeTask(task.id, picks.map((topic) => topic.id), 'daily');
+}
+
 function runDailyQuizzes(dailyDate: string): void {
   const limits = settingsQuestionLimits();
 
@@ -175,8 +195,12 @@ function runDailyQuizzes(dailyDate: string): void {
     console.log('[daily-quiz] no other listening topic with active sentences, second quiz skipped');
   }
 
-  // TODO(expression): create an Expression practice task here once scenario
-  // generation supports headless kick-off (mirrors the vocabulary/listening paths).
+  // 4. Expression: one translation round from the weakest grammar + topic notes.
+  try {
+    launchExpressionRound(dailyDate);
+  } catch (error) {
+    console.error('[daily-quiz] expression task failed to launch:', error instanceof Error ? error.message : error);
+  }
 }
 
 function settingsQuestionLimits(): { vocabulary: number; listening: number } {

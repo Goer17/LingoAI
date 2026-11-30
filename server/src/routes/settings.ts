@@ -53,6 +53,7 @@ const schema = z.object({
     .optional(),
   autoDailyQuiz: z.boolean().optional(),
   quizFeedbackSound: z.boolean().optional(),
+  expressionMaxQuestions: z.number().int().min(1).max(50).optional(),
 });
 
 const testSchema = z.object({
@@ -78,6 +79,7 @@ settingsRouter.post('/', (req, res) => {
     quizMaxQuestions: parsed.data.quizMaxQuestions,
     autoDailyQuiz: parsed.data.autoDailyQuiz,
     quizFeedbackSound: parsed.data.quizFeedbackSound,
+    expressionMaxQuestions: parsed.data.expressionMaxQuestions,
     updatedAt: null,
   });
 

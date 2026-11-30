@@ -71,6 +71,8 @@ export interface SettingsForm {
     };
     autoDailyQuiz?: boolean;
     quizFeedbackSound?: boolean;
+    /** Translation questions per Expression practice round (default 20). */
+    expressionMaxQuestions?: number;
     updatedAt: string | null;
 }
 export interface QuizQuestion {
@@ -130,6 +132,10 @@ export interface LearningTask {
     /** When a listening task was generated from a specific group/topic. */
     groupId?: string;
     groupName?: string;
+    /** Set on tasks created by the daily auto-quiz scheduler (YYYY-MM-DD). */
+    dailyDate?: string;
+    /** Expression practice: the generated round this task points at. */
+    roundId?: string;
     scenario?: ScenarioData | null;
 }
 export interface MistakeEntry {
@@ -174,6 +180,29 @@ export interface WritingKnowledgePoint {
     chatHistory: ChatMessage[];
 }
 export type WritingTopicKind = 'grammar' | 'topic';
+export interface ExpressionQuestion {
+    id: string;
+    chinese: string;
+    reference: string;
+    answer?: string;
+    isCorrect?: boolean;
+    reason?: string;
+    corrected?: string;
+}
+export interface ExpressionRound {
+    id: string;
+    topicIds: string[];
+    topicTitles: string[];
+    topicKinds: Array<'grammar' | 'topic'>;
+    source: 'manual' | 'daily';
+    createdAt: string;
+    completedAt?: string;
+    questions: ExpressionQuestion[];
+    accuracy?: number;
+    familiarityBefore?: number;
+    familiarityAfter?: number;
+    knownAfter?: boolean;
+}
 export interface WritingTopic {
     id: string;
     title: string;
@@ -185,6 +214,10 @@ export interface WritingTopic {
     updatedAt: string;
     /** Legacy knowledge points, folded into `note`; kept for old payloads. */
     knowledgePoints: WritingKnowledgePoint[];
+    /** 0-16 practice level. */
+    familiarity: number;
+    /** Set once familiarity passes 16: no longer picked for practice. */
+    known?: boolean;
 }
 export interface ScenarioObjective {
     id: string;

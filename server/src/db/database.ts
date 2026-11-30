@@ -138,6 +138,18 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_writing_topics_created
     ON writing_topics (created_at DESC);
 
+  CREATE TABLE IF NOT EXISTS expression_rounds (
+    id TEXT PRIMARY KEY,
+    topic_ids TEXT NOT NULL,
+    source TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    completed_at TEXT,
+    payload_json TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_expression_rounds_created
+    ON expression_rounds (created_at DESC);
+
   CREATE TABLE IF NOT EXISTS tutor_sessions (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,

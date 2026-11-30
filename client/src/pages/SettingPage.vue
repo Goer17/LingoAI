@@ -205,6 +205,22 @@
 
         <div class="more-setting-row">
           <div class="more-setting-text">
+            <strong>Expression Practice Questions</strong>
+            <p class="subtle-copy">
+              How many translation questions each practice round generates (1-50).
+            </p>
+          </div>
+          <input
+            class="more-setting-input"
+            type="number"
+            min="1"
+            max="50"
+            v-model.number="settings.form.expressionMaxQuestions"
+          />
+        </div>
+
+        <div class="more-setting-row">
+          <div class="more-setting-text">
             <strong>Quiz Answer Sounds</strong>
             <p class="subtle-copy">
               Play a short sound when a quiz answer is submitted: a rising cue for correct answers and a low cue for wrong ones.

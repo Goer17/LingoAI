@@ -14,6 +14,7 @@ function emptyForm(): SettingsForm {
     quizMaxQuestions: { vocabulary: 10, listening: 10 },
     autoDailyQuiz: false,
     quizFeedbackSound: true,
+    expressionMaxQuestions: 20,
     updatedAt: null,
   };
 }
@@ -55,6 +56,7 @@ export const useSettingsStore = defineStore('settings', () => {
     form.quizMaxQuestions = data.quizMaxQuestions ?? { vocabulary: 10, listening: 10 };
     form.autoDailyQuiz = data.autoDailyQuiz ?? false;
     form.quizFeedbackSound = data.quizFeedbackSound ?? true;
+    form.expressionMaxQuestions = data.expressionMaxQuestions ?? 20;
     form.updatedAt = data.updatedAt;
   }
 
@@ -77,6 +79,7 @@ export const useSettingsStore = defineStore('settings', () => {
         quizMaxQuestions: form.quizMaxQuestions,
         autoDailyQuiz: form.autoDailyQuiz,
         quizFeedbackSound: form.quizFeedbackSound,
+        expressionMaxQuestions: form.expressionMaxQuestions,
       });
       applyData(data);
     } finally {

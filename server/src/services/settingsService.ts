@@ -22,8 +22,17 @@ export function getSettings(): Settings {
     },
     autoDailyQuiz: stored?.autoDailyQuiz ?? false,
     quizFeedbackSound: stored?.quizFeedbackSound ?? true,
+    expressionMaxQuestions: normalizeExpressionCount(stored?.expressionMaxQuestions),
     updatedAt: stored?.updatedAt ?? null,
   };
+}
+
+/** Expression practice defaults to 20 questions per round. */
+function normalizeExpressionCount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 20;
+  }
+  return Math.min(50, Math.max(1, Math.round(value)));
 }
 
 /** Clamp a quiz question limit to a sane range (1-50). */
@@ -81,6 +90,7 @@ interface IncomingSettings {
   };
   autoDailyQuiz?: boolean;
   quizFeedbackSound?: boolean;
+  expressionMaxQuestions?: number;
   updatedAt?: string | null;
 }
 
@@ -128,6 +138,9 @@ export function saveSettings(incoming: IncomingSettings) {
     },
     autoDailyQuiz: incoming.autoDailyQuiz ?? current.autoDailyQuiz ?? false,
     quizFeedbackSound: incoming.quizFeedbackSound ?? current.quizFeedbackSound ?? true,
+    expressionMaxQuestions: normalizeExpressionCount(
+      incoming.expressionMaxQuestions ?? current.expressionMaxQuestions,
+    ),
     updatedAt: new Date().toISOString(),
   };
 

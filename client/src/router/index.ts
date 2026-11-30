@@ -10,6 +10,7 @@ import TutorPage from '@/pages/TutorPage.vue';
 import ListeningPage from '@/pages/ListeningPage.vue';
 import ReadingPage from '@/pages/ReadingPage.vue';
 import WritingPage from '@/pages/WritingPage.vue';
+import ExpressionPracticePage from '@/pages/ExpressionPracticePage.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -46,6 +47,11 @@ const router = createRouter({
           path: 'writing',
           name: 'writing',
           component: WritingPage,
+        },
+        {
+          path: 'expression-practice/:taskId',
+          name: 'expression-practice',
+          component: ExpressionPracticePage,
         },
         {
           path: 'setting',

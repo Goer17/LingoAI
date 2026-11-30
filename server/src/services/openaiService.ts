@@ -310,6 +310,31 @@ export async function judgeQuizAppeal(prompt: string): Promise<{ acceptable: boo
   return requestJson(prompt, quizAppealSchema);
 }
 
+const expressionQuestionsSchema = z.object({
+  questions: z.array(z.object({
+    chinese: z.string().min(1),
+    reference: z.string().min(1),
+  })).min(1),
+});
+
+const translationJudgeSchema = z.object({
+  isCorrect: z.boolean(),
+  reason: z.string(),
+  corrected: z.string(),
+});
+
+export async function generateExpressionQuestions(
+  prompt: string,
+): Promise<{ questions: Array<{ chinese: string; reference: string }> }> {
+  return requestJson(prompt, expressionQuestionsSchema);
+}
+
+export async function judgeTranslation(
+  prompt: string,
+): Promise<{ isCorrect: boolean; reason: string; corrected: string }> {
+  return requestJson(prompt, translationJudgeSchema);
+}
+
 export async function segmentReadingArticle(
   prompt: string,
 ): Promise<{ paragraphs: string[]; summary?: string }> {

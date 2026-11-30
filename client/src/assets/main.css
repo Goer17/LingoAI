@@ -4150,6 +4150,153 @@ select:focus {
   }
 }
 
+/* Expression translation practice ------------------------------------- */
+
+.practice-page {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.practice-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.practice-head .button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.practice-head h2 {
+  margin: 0.1rem 0 0;
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
+}
+
+.practice-sub {
+  margin: 0.25rem 0 0;
+  font-size: 0.76rem;
+}
+
+.practice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.4rem 1.5rem;
+}
+
+.practice-progress {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.practice-chinese {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.6;
+}
+
+.practice-input {
+  min-height: 5.5rem;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.practice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.practice-hint {
+  font-size: 0.68rem;
+}
+
+.practice-verdict {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.practice-verdict.is-correct {
+  border-color: rgba(31, 111, 67, 0.35);
+  background: rgba(31, 111, 67, 0.06);
+}
+
+.practice-verdict.is-wrong {
+  border-color: rgba(139, 45, 45, 0.3);
+  background: rgba(139, 45, 45, 0.05);
+}
+
+.practice-verdict-label {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.practice-verdict.is-correct .practice-verdict-label {
+  color: var(--success);
+}
+
+.practice-verdict.is-wrong .practice-verdict-label {
+  color: var(--error);
+}
+
+.practice-verdict-reason {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.practice-verdict-line {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.practice-verdict-line span {
+  display: inline-block;
+  min-width: 5.5rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.practice-familiarity {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.practice-known {
+  margin-left: 0.4rem;
+  padding: 0.08rem 0.4rem;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.practice-summary-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
 /* App-wide confirmation dialog --------------------------------------- */
 
 .confirm-overlay {

@@ -119,6 +119,24 @@ export function removeLearningTask(id: string) {
   clearTaskProgress(id);
 }
 
+/** Point an expression practice task at the round it generated. */
+export function attachRoundToTask(id: string, roundId: string, questionCount: number) {
+  const current = getLearningTask(id);
+  if (!current) {
+    return null;
+  }
+
+  const updated: LearningTask = {
+    ...current,
+    roundId,
+    questionCount,
+    updatedAt: new Date().toISOString(),
+  };
+
+  taskRepository.save(updated);
+  return updated;
+}
+
 export function clearFailedLearningTask(id: string) {
   const task = getLearningTask(id);
   if (!task) {

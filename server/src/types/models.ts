@@ -73,6 +73,8 @@ export interface Settings {
   autoDailyQuiz?: boolean;
   /** Play a short correct/incorrect cue when a quiz answer is submitted. */
   quizFeedbackSound?: boolean;
+  /** Translation questions per Expression practice round (default 20). */
+  expressionMaxQuestions?: number;
   updatedAt: string | null;
 }
 
@@ -140,6 +142,8 @@ export interface LearningTask {
   groupName?: string;
   /** Set on tasks created by the daily auto-quiz scheduler (YYYY-MM-DD). */
   dailyDate?: string;
+  /** Expression practice: the generated round this task points at. */
+  roundId?: string;
   scenario?: ScenarioData | null;
 }
 
@@ -210,6 +214,34 @@ export interface WritingKnowledgePoint {
 
 export type WritingTopicKind = 'grammar' | 'topic';
 
+export interface ExpressionQuestion {
+  id: string;
+  /** Prompt shown to the learner (Chinese). */
+  chinese: string;
+  /** Reference English answer the judge compares against. */
+  reference: string;
+  answer?: string;
+  isCorrect?: boolean;
+  reason?: string;
+  corrected?: string;
+}
+
+export interface ExpressionRound {
+  id: string;
+  topicIds: string[];
+  topicTitles: string[];
+  topicKinds: WritingTopicKind[];
+  source: 'manual' | 'daily';
+  createdAt: string;
+  completedAt?: string;
+  questions: ExpressionQuestion[];
+  /** correct / total, 0-1, set when the round is finished. */
+  accuracy?: number;
+  familiarityBefore?: number;
+  familiarityAfter?: number;
+  knownAfter?: boolean;
+}
+
 export interface WritingTopic {
   id: string;
   title: string;
@@ -221,6 +253,10 @@ export interface WritingTopic {
   updatedAt: string;
   /** Legacy knowledge points. Merged into `note` once, then no longer edited. */
   knowledgePoints: WritingKnowledgePoint[];
+  /** 0-16 practice level; see expressionPracticeService for the bump rules. */
+  familiarity: number;
+  /** Set once familiarity passes 16: no longer picked for practice. */
+  known?: boolean;
 }
 
 export interface ScenarioObjective {

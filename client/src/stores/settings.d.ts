@@ -39,6 +39,7 @@ export declare const useSettingsStore: import("pinia").StoreDefinition<"settings
         } | undefined;
         autoDailyQuiz?: boolean | undefined;
         quizFeedbackSound?: boolean | undefined;
+        expressionMaxQuestions?: number | undefined;
         updatedAt: string | null;
     };
     loading: import("vue").Ref<boolean, boolean>;
@@ -86,6 +87,7 @@ export declare const useSettingsStore: import("pinia").StoreDefinition<"settings
         } | undefined;
         autoDailyQuiz?: boolean | undefined;
         quizFeedbackSound?: boolean | undefined;
+        expressionMaxQuestions?: number | undefined;
         updatedAt: string | null;
     };
     loading: import("vue").Ref<boolean, boolean>;
@@ -133,6 +135,7 @@ export declare const useSettingsStore: import("pinia").StoreDefinition<"settings
         } | undefined;
         autoDailyQuiz?: boolean | undefined;
         quizFeedbackSound?: boolean | undefined;
+        expressionMaxQuestions?: number | undefined;
         updatedAt: string | null;
     };
     loading: import("vue").Ref<boolean, boolean>;

@@ -10,6 +10,7 @@ import { vocabularyRouter } from './routes/vocabulary.js';
 import { writingRouter } from './routes/writing.js';
 import { tutorRouter } from './routes/tutor.js';
 import { readingRouter } from './routes/reading.js';
+import { expressionRouter } from './routes/expression.js';
 import { scanAndEnqueueMissing } from './services/autoImageService.js';
 import { backfillWritingNotes } from './services/writingService.js';
 import { startDailyQuizScheduler } from './services/dailyQuizService.js';
@@ -57,6 +58,7 @@ app.use('/api/vocabulary', vocabularyRouter);
 app.use('/api/writing', writingRouter);
 app.use('/api/tutor', tutorRouter);
 app.use('/api/reading', readingRouter);
+app.use('/api/expression', expressionRouter);
 
 if (hasClientDist) {
   app.use(express.static(env.clientDistPath));

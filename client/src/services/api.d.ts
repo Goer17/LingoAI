@@ -1,10 +1,10 @@
-import type { LearningTask, ListeningEntry, ListeningGroup, MistakeEntry, QuizSession, ReadingArticle, ReadingArticleBundle, ReadingArticleSummary, ReadingCategory, ReadingChatMessage, ReadingMark, ReadingMarkKind, SearchResult, SettingsForm, TutorMessage, TutorSession, TutorSessionDetail, VocabularyEntry, WritingTopic } from '@/types/models';
+import type { ExpressionQuestion, ExpressionRound, LearningTask, ListeningEntry, ListeningGroup, MistakeEntry, QuizSession, ReadingArticle, ReadingArticleBundle, ReadingArticleSummary, ReadingCategory, ReadingChatMessage, ReadingMark, ReadingMarkKind, SearchResult, SettingsForm, TutorMessage, TutorSession, TutorSessionDetail, VocabularyEntry, WritingTopic } from '@/types/models';
 export declare const api: {
     login(token: string): Promise<{
         token: string;
     }>;
     getSettings(): Promise<SettingsForm>;
-    saveSettings(payload: Pick<SettingsForm, "models" | "autoImageGeneration" | "quizMaxQuestions" | "autoDailyQuiz" | "quizFeedbackSound">): Promise<SettingsForm>;
+    saveSettings(payload: Pick<SettingsForm, "models" | "autoImageGeneration" | "quizMaxQuestions" | "autoDailyQuiz" | "quizFeedbackSound" | "expressionMaxQuestions">): Promise<SettingsForm>;
     testModelEntry(category: "language" | "audio" | "image", entryId: string): Promise<{
         ok: boolean;
         latencyMs: number;
@@ -155,6 +155,16 @@ export declare const api: {
     deleteTutorSession(id: string): Promise<{
         removed: boolean;
     }>;
+    createExpressionPractice(topicId?: string): Promise<LearningTask>;
+    getExpressionTask(taskId: string): Promise<{
+        task: LearningTask;
+        round: ExpressionRound | null;
+    }>;
+    submitExpressionAnswer(roundId: string, questionId: string, answer: string): Promise<{
+        round: ExpressionRound;
+        question: ExpressionQuestion;
+    }>;
+    finishExpressionRound(roundId: string): Promise<ExpressionRound>;
     listReadingCategories(): Promise<ReadingCategory[]>;
     createReadingCategory(name: string): Promise<ReadingCategory>;
     deleteReadingCategory(id: string): Promise<{

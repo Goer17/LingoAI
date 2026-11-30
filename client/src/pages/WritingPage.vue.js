@@ -1,8 +1,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { api } from '@/services/api';
 import { useConfirmStore } from '@/stores/confirm';
 import { useWritingStore } from '@/stores/writing';
 import MarkdownNoteEditor from '@/components/MarkdownNoteEditor.vue';
 const store = useWritingStore();
+const router = useRouter();
 const confirm = useConfirmStore();
 const SAVE_DELAY_MS = 700;
 const newTitle = ref('');
@@ -15,6 +18,7 @@ const savedAt = ref(0);
 const renaming = ref(false);
 const titleDraft = ref('');
 const titleInputRef = ref(null);
+const practising = ref(false);
 let saveTimer = null;
 const selected = computed(() => store.selected);
 const statusLabel = computed(() => {
@@ -129,6 +133,26 @@ async function commitRename() {
     }
     catch (err) {
         error.value = err instanceof Error ? err.message : 'Failed to rename the title.';
+    }
+}
+/** Build a translation round from the open note and jump into it. */
+async function handlePractice() {
+    const topic = selected.value;
+    if (!topic || practising.value) {
+        return;
+    }
+    error.value = '';
+    practising.value = true;
+    try {
+        await persist();
+        const task = await api.createExpressionPractice(topic.id);
+        await router.push(`/expression-practice/${task.id}`);
+    }
+    catch (err) {
+        error.value = err instanceof Error ? err.message : 'Failed to start practice.';
+    }
+    finally {
+        practising.value = false;
     }
 }
 async function handleDelete() {
@@ -307,6 +331,13 @@ if (__VLS_ctx.selected) {
         ...{ class: "expression-actions" },
     });
     __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElements.button)({
+        ...{ onClick: (__VLS_ctx.handlePractice) },
+        ...{ class: "button button-primary button-tight" },
+        type: "button",
+        disabled: (__VLS_ctx.practising || !__VLS_ctx.selected),
+    });
+    (__VLS_ctx.practising ? 'Building…' : 'Practice');
+    __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElements.button)({
         ...{ onClick: (__VLS_ctx.startRename) },
         ...{ class: "button button-secondary button-tight" },
         type: "button",
@@ -391,6 +422,9 @@ else {
 /** @type {__VLS_StyleScopedClasses['expression-title-input']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-actions']} */ ;
 /** @type {__VLS_StyleScopedClasses['button']} */ ;
+/** @type {__VLS_StyleScopedClasses['button-primary']} */ ;
+/** @type {__VLS_StyleScopedClasses['button-tight']} */ ;
+/** @type {__VLS_StyleScopedClasses['button']} */ ;
 /** @type {__VLS_StyleScopedClasses['button-secondary']} */ ;
 /** @type {__VLS_StyleScopedClasses['button-tight']} */ ;
 /** @type {__VLS_StyleScopedClasses['button']} */ ;
@@ -418,6 +452,7 @@ const __VLS_self = (await import('vue')).defineComponent({
             renaming: renaming,
             titleDraft: titleDraft,
             titleInputRef: titleInputRef,
+            practising: practising,
             selected: selected,
             statusLabel: statusLabel,
             previewOf: previewOf,
@@ -425,6 +460,7 @@ const __VLS_self = (await import('vue')).defineComponent({
             startRename: startRename,
             cancelRename: cancelRename,
             commitRename: commitRename,
+            handlePractice: handlePractice,
             handleDelete: handleDelete,
         };
     },
