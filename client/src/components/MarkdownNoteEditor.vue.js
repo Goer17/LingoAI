@@ -101,11 +101,23 @@ async function handleEnter() {
     await nextTick();
     await startEditing(nextIndex);
 }
-async function appendBlock() {
-    localBlocks.value.push('');
+/**
+ * Backspace in an empty block removes it and puts the caret at the end of the
+ * previous block, so deleting text never leaves a dead paragraph behind.
+ */
+async function handleBackspace(event) {
+    const index = editingIndex.value;
+    if (index === null || index === 0) {
+        return;
+    }
+    if (buffer.value !== '') {
+        return;
+    }
+    event.preventDefault();
+    localBlocks.value.splice(index, 1);
     emitBlocks();
     await nextTick();
-    await startEditing(localBlocks.value.length - 1);
+    await startEditing(index - 1);
 }
 debugger; /* PartiallyEnd: #3632/scriptSetup.vue */
 const __VLS_ctx = {};
@@ -123,6 +135,7 @@ for (const [block, index] of __VLS_getVForSourceType((__VLS_ctx.localBlocks))) {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.textarea)({
             ...{ onInput: (__VLS_ctx.handleInput) },
             ...{ onKeydown: (__VLS_ctx.handleEnter) },
+            ...{ onKeydown: (__VLS_ctx.handleBackspace) },
             ...{ onKeydown: (...[$event]) => {
                     if (!(__VLS_ctx.editingIndex === index))
                         return;
@@ -154,17 +167,11 @@ for (const [block, index] of __VLS_getVForSourceType((__VLS_ctx.localBlocks))) {
         __VLS_asFunctionalDirective(__VLS_directives.vHtml)(null, { ...__VLS_directiveBindingRestFields, value: (__VLS_ctx.renderBlock(block)) }, null, null);
     }
 }
-__VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElements.button)({
-    ...{ onClick: (__VLS_ctx.appendBlock) },
-    ...{ class: "note-append" },
-    type: "button",
-});
 /** @type {__VLS_StyleScopedClasses['note-editor']} */ ;
 /** @type {__VLS_StyleScopedClasses['note-block']} */ ;
 /** @type {__VLS_StyleScopedClasses['note-block-input']} */ ;
 /** @type {__VLS_StyleScopedClasses['note-block-view']} */ ;
 /** @type {__VLS_StyleScopedClasses['markdown-content']} */ ;
-/** @type {__VLS_StyleScopedClasses['note-append']} */ ;
 var __VLS_dollars;
 const __VLS_self = (await import('vue')).defineComponent({
     setup() {
@@ -178,7 +185,7 @@ const __VLS_self = (await import('vue')).defineComponent({
             stopEditing: stopEditing,
             handleInput: handleInput,
             handleEnter: handleEnter,
-            appendBlock: appendBlock,
+            handleBackspace: handleBackspace,
         };
     },
     __typeEmits: {},

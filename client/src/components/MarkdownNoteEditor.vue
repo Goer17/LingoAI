@@ -13,6 +13,7 @@
         spellcheck="false"
         @input="handleInput"
         @keydown.enter.exact.prevent="handleEnter"
+        @keydown.backspace="handleBackspace"
         @keydown.esc.prevent="stopEditing(index)"
         @blur="stopEditing(index)"
       />
@@ -26,7 +27,6 @@
       />
     </div>
 
-    <button class="note-append" type="button" @click="appendBlock">+ Add block</button>
   </div>
 </template>
 
@@ -171,10 +171,24 @@ async function handleEnter() {
   await startEditing(nextIndex);
 }
 
-async function appendBlock() {
-  localBlocks.value.push('');
+/**
+ * Backspace in an empty block removes it and puts the caret at the end of the
+ * previous block, so deleting text never leaves a dead paragraph behind.
+ */
+async function handleBackspace(event: KeyboardEvent) {
+  const index = editingIndex.value;
+  if (index === null || index === 0) {
+    return;
+  }
+
+  if (buffer.value !== '') {
+    return;
+  }
+
+  event.preventDefault();
+  localBlocks.value.splice(index, 1);
   emitBlocks();
   await nextTick();
-  await startEditing(localBlocks.value.length - 1);
+  await startEditing(index - 1);
 }
 </script>

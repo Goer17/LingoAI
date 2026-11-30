@@ -3964,7 +3964,7 @@ select:focus {
   min-height: 46vh;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 1.1rem 1.3rem;
   background: #fff;
 }
@@ -3984,14 +3984,8 @@ select:focus {
 }
 
 .note-block-view {
-  padding: 0.15rem 0.3rem;
+  padding: 0;
   cursor: text;
-  border-radius: 6px;
-  transition: background 120ms ease;
-}
-
-.note-block-view:hover {
-  background: rgba(17, 17, 17, 0.035);
 }
 
 .note-block-view > :first-child {
@@ -4008,9 +4002,13 @@ select:focus {
 .note-block-view h4,
 .note-block-view h5,
 .note-block-view h6 {
-  margin: 0.6rem 0 0.3rem;
+  margin: 1.1rem 0 0.35rem;
   line-height: 1.3;
   letter-spacing: -0.01em;
+}
+
+.note-block + .note-block {
+  margin-top: 0.35rem;
 }
 
 .note-block-view p {
@@ -4059,6 +4057,8 @@ select:focus {
   opacity: 0.75;
 }
 
+/* The textarea is styled to be indistinguishable from the rendered markdown so
+ * clicking a paragraph feels like editing the document, not entering a widget. */
 .note-block-input {
   width: 100%;
   display: block;
@@ -4067,29 +4067,18 @@ select:focus {
   border: none;
   outline: none;
   box-shadow: none;
-  background: rgba(17, 17, 17, 0.035);
-  border-radius: 6px;
-  padding: 0.15rem 0.3rem;
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
   font-family: inherit;
   font-size: inherit;
   line-height: inherit;
+  color: inherit;
+  caret-color: var(--text);
 }
 
-.note-append {
-  align-self: flex-start;
-  margin-top: 0.5rem;
-  border: 1px dashed var(--line);
-  background: transparent;
-  color: var(--muted);
-  border-radius: 6px;
-  font-size: 0.7rem;
-  padding: 0.3rem 0.6rem;
-}
 
-.note-append:hover {
-  color: var(--text);
-  border-color: var(--line-strong);
-}
 
 .expression-foot {
   display: flex;
