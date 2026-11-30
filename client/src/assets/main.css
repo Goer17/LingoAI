@@ -4084,6 +4084,7 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  align-items: center;
   gap: 1rem;
   border-top: 1px solid var(--line);
   padding-top: 0.55rem;
@@ -4095,26 +4096,7 @@ select:focus {
   min-height: 1em;
 }
 
-.expression-practice {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 0.68rem;
-  color: var(--muted);
-}
 
-.expression-practice-label {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.expression-practice-note {
-  padding: 0.12rem 0.45rem;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.7);
-}
 
 .expression-empty {
   display: grid;

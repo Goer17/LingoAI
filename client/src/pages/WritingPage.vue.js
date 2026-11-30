@@ -331,13 +331,6 @@ if (__VLS_ctx.selected) {
         ...{ class: "expression-actions" },
     });
     __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElements.button)({
-        ...{ onClick: (__VLS_ctx.handlePractice) },
-        ...{ class: "button button-primary button-tight" },
-        type: "button",
-        disabled: (__VLS_ctx.practising || !__VLS_ctx.selected),
-    });
-    (__VLS_ctx.practising ? 'Building…' : 'Practice');
-    __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElements.button)({
         ...{ onClick: (__VLS_ctx.startRename) },
         ...{ class: "button button-secondary button-tight" },
         type: "button",
@@ -377,15 +370,13 @@ if (__VLS_ctx.selected) {
         ...{ class: "expression-status muted-text" },
     });
     (__VLS_ctx.statusLabel);
-    __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
-        ...{ class: "expression-practice" },
+    __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElements.button)({
+        ...{ onClick: (__VLS_ctx.handlePractice) },
+        ...{ class: "button button-primary button-tight" },
+        type: "button",
+        disabled: (__VLS_ctx.practising),
     });
-    __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
-        ...{ class: "expression-practice-label" },
-    });
-    __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
-        ...{ class: "expression-practice-note" },
-    });
+    (__VLS_ctx.practising ? 'Building…' : 'Practice');
 }
 else {
     __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
@@ -422,9 +413,6 @@ else {
 /** @type {__VLS_StyleScopedClasses['expression-title-input']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-actions']} */ ;
 /** @type {__VLS_StyleScopedClasses['button']} */ ;
-/** @type {__VLS_StyleScopedClasses['button-primary']} */ ;
-/** @type {__VLS_StyleScopedClasses['button-tight']} */ ;
-/** @type {__VLS_StyleScopedClasses['button']} */ ;
 /** @type {__VLS_StyleScopedClasses['button-secondary']} */ ;
 /** @type {__VLS_StyleScopedClasses['button-tight']} */ ;
 /** @type {__VLS_StyleScopedClasses['button']} */ ;
@@ -434,9 +422,9 @@ else {
 /** @type {__VLS_StyleScopedClasses['expression-foot']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-status']} */ ;
 /** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
-/** @type {__VLS_StyleScopedClasses['expression-practice']} */ ;
-/** @type {__VLS_StyleScopedClasses['expression-practice-label']} */ ;
-/** @type {__VLS_StyleScopedClasses['expression-practice-note']} */ ;
+/** @type {__VLS_StyleScopedClasses['button']} */ ;
+/** @type {__VLS_StyleScopedClasses['button-primary']} */ ;
+/** @type {__VLS_StyleScopedClasses['button-tight']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-empty']} */ ;
 /** @type {__VLS_StyleScopedClasses['empty-copy']} */ ;
 var __VLS_dollars;

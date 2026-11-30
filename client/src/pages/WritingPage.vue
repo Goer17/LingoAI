@@ -86,14 +86,6 @@
             </div>
 
             <div class="expression-actions">
-              <button
-                class="button button-primary button-tight"
-                type="button"
-                :disabled="practising || !selected"
-                @click="handlePractice"
-              >
-                {{ practising ? 'Building…' : 'Practice' }}
-              </button>
               <button class="button button-secondary button-tight" type="button" @click="startRename">
                 Rename
               </button>
@@ -111,10 +103,14 @@
 
           <div class="expression-foot">
             <p class="expression-status muted-text">{{ statusLabel }}</p>
-            <p class="expression-practice">
-              <span class="expression-practice-label">Practice</span>
-              <span class="expression-practice-note">Coming soon</span>
-            </p>
+            <button
+              class="button button-primary button-tight"
+              type="button"
+              :disabled="practising"
+              @click="handlePractice"
+            >
+              {{ practising ? 'Building…' : 'Practice' }}
+            </button>
           </div>
         </template>
 
