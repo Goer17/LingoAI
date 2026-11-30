@@ -300,14 +300,12 @@ else if (__VLS_ctx.current) {
             ...{ class: "practice-verdict-line" },
         });
         __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
+        (__VLS_ctx.current.corrected || __VLS_ctx.current.answer);
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
+            ...{ class: "practice-verdict-line" },
+        });
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
         (__VLS_ctx.current.reference);
-        if (!__VLS_ctx.current.isCorrect && __VLS_ctx.current.corrected) {
-            __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
-                ...{ class: "practice-verdict-line" },
-            });
-            __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
-            (__VLS_ctx.current.corrected);
-        }
     }
 }
 /** @type {__VLS_StyleScopedClasses['practice-page']} */ ;

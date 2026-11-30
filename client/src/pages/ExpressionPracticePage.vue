@@ -81,10 +81,10 @@
         <p class="practice-verdict-label">{{ current.isCorrect ? 'Correct' : 'Not quite' }}</p>
         <p class="practice-verdict-reason">{{ current.reason }}</p>
         <p class="practice-verdict-line">
-          <span>Reference</span> {{ current.reference }}
+          <span>Polished</span> {{ current.corrected || current.answer }}
         </p>
-        <p v-if="!current.isCorrect && current.corrected" class="practice-verdict-line">
-          <span>Suggested</span> {{ current.corrected }}
+        <p class="practice-verdict-line">
+          <span>Reference</span> {{ current.reference }}
         </p>
       </div>
     </section>
