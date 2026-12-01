@@ -6,7 +6,7 @@
 export interface QuizAppealContext {
   word: string;
   sentence: string;
-  type: 'fill_blank' | 'listening';
+  type: 'fill_blank' | 'listening' | 'translation';
   answer: string;
   answerVariants?: string[];
   userResponse: string;
@@ -17,7 +17,9 @@ export function createQuizAppealPrompt(context: QuizAppealContext) {
   const variants = context.answerVariants?.length
     ? context.answerVariants.join(' / ')
     : 'none';
-  const typeText = context.type === 'fill_blank' ? 'Fill in the blank' : 'Listening comprehension';
+  const typeText = context.type === 'fill_blank'
+    ? 'Fill in the blank'
+    : (context.type === 'translation' ? 'Translation into English' : 'Listening comprehension');
   const imageText = context.hasImage
     ? 'The question shows an illustration that the learner used as context.'
     : 'The question has no illustration.';

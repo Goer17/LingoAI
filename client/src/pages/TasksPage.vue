@@ -99,28 +99,22 @@
           </button>
         </div>
 
-        <p class="muted-text">
-          Total mistakes: {{ store.mistakes.length }}
-          <span v-if="translationMistakes.length"> · {{ translationMistakes.length }} translation</span>
-        </p>
+        <p class="muted-text">Total mistakes: {{ store.mistakes.length }}</p>
         <p v-if="store.mistakes.length === 0" class="empty-copy">No mistakes yet.</p>
 
         <div v-else class="list-scroller">
           <article v-for="item in store.mistakes" :key="item.id" class="task-row mistake-row">
             <span class="count-chip mistake-type-chip">
-              {{ item.source === 'expression' ? 'translation' : (item.type === 'fill_blank' ? 'fill' : 'listening') }}
+              {{ item.type === 'fill_blank' ? 'fill' : (item.type === 'translation' ? 'translation' : 'listening') }}
             </span>
             <div class="task-main">
               <div class="inline-heading">
                 <strong :title="item.word">{{ truncateText(item.word, 36) }}</strong>
               </div>
-              <p v-if="item.source === 'expression' && item.chinese" class="muted-text" :title="item.chinese">
-                Chinese: {{ truncateText(item.chinese, 56) }}
+              <p v-if="item.type === 'translation'" class="muted-text" :title="item.sentence">
+                Chinese: {{ truncateText(item.sentence, 56) }}
               </p>
               <p class="muted-text" :title="item.answer">Answer: {{ truncateText(item.answer, 56) }}</p>
-              <p v-if="item.learnerAnswer" class="muted-text" :title="item.learnerAnswer">
-                You wrote: {{ truncateText(item.learnerAnswer, 56) }}
-              </p>
               <p class="muted-text">Updated: {{ formatDate(item.updatedAt) }}</p>
             </div>
           </article>
@@ -131,16 +125,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { api } from '@/services/api';
 import { useVocabularyStore } from '@/stores/vocabulary';
 import type { LearningTask } from '@/types/models';
 
 const store = useVocabularyStore();
 const router = useRouter();
-const translationMistakes = computed(() => store.mistakes.filter((item) => item.source === 'expression'));
-const reviewableMistakes = computed(() => store.mistakes.filter((item) => item.source !== 'expression'));
 const error = ref('');
 const message = ref('');
 const startingTaskId = ref('');
@@ -282,14 +273,6 @@ async function startMistakeReview() {
   error.value = '';
   startingMistakeReview.value = true;
   try {
-    // Translation mistakes cannot become quiz questions; review them as a
-    // translation round instead. Mixed notebooks prefer the quiz review.
-    if (reviewableMistakes.value.length === 0 && translationMistakes.value.length > 0) {
-      const task = await api.startTranslationMistakeReview();
-      await router.push(`/expression-practice/${task.id}`);
-      return;
-    }
-
     const sessionId = await store.startMistakeReview();
     await router.push(`/quiz/${sessionId}`);
   } catch (err) {

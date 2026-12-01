@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { createChatWordPrompt } from '../prompts/chatWordPrompt.js';
+import { createTranslationJudgePrompt } from '../prompts/expressionJudgePrompt.js';
 import { createChatListeningSentencePrompt } from '../prompts/chatListeningSentencePrompt.js';
 import { createGenerateQuizPrompt } from '../prompts/generateQuizPrompt.js';
 import { createExampleFillBlankPrompt } from '../prompts/exampleFillBlankPrompt.js';
@@ -10,7 +11,7 @@ import { createSearchWordPrompt } from '../prompts/searchWordPrompt.js';
 import { suggestWords } from '../services/suggestionService.js';
 import { audioFileExists, createAudioDataUrl, createOrUpdateAudioFile, createQuizAudioUrl, deleteAudioFile, getMediaUrl } from '../services/audioService.js';
 import { getCommonAudioUrl, hasCommonAudio } from '../services/commonAudioService.js';
-import { askWordChat, generateExampleFillBlank, generateQuiz, generateQuizStreamed, judgeQuizAppeal, searchWord, streamWordChat } from '../services/openaiService.js';
+import { askWordChat, generateExampleFillBlank, generateQuiz, generateQuizStreamed, judgeQuizAppeal, judgeTranslation, searchWord, streamWordChat } from '../services/openaiService.js';
 import { ensureFillBlankMaskedSentence, ensureListeningMaskedSentence } from '../services/fillBlankService.js';
 import { addListeningSentence, appendListeningChatHistory, applyListeningQuizResults, clearListeningChatHistory, createListeningGroup, createListeningQuizDraft, deleteListeningGroup, getListeningEntryById, getListeningGroupById, listListeningEntries, listListeningGroups, pickListeningEntries, pickListeningEntriesByGroup, removeListeningSentence, rewardListeningFamiliarity, setListeningAudioFile, updateListeningNote, updateListeningSentenceText } from '../services/listeningService.js';
 import { addWord, applyQuizResults, appendChatHistory, clearChatHistory, getWordById, listVocabulary, removeWord, rewardVocabularyFamiliarity, setWordAudioFile, updateWordNote } from '../services/vocabularyService.js';
@@ -103,7 +104,7 @@ export const vocabularyRouter = Router();
 
 type QuestionLike = {
   id?: string;
-  type: 'fill_blank' | 'listening';
+  type: 'fill_blank' | 'listening' | 'translation';
   word: string;
   sentence: string;
   maskedSentence?: string;
@@ -1077,13 +1078,31 @@ vocabularyRouter.post('/generate-quiz', async (_req, res) => {
   }
 });
 
-vocabularyRouter.post('/quiz/:id/answer', (req, res) => {
+vocabularyRouter.post('/quiz/:id/answer', async (req, res) => {
   const parsed = answerSchema.safeParse(req.body);
   if (!parsed.success) {
     return fail(res, 400, 'Invalid answer payload.');
   }
 
-  const updated = submitQuizAnswer(req.params.id, parsed.data);
+  // Translation questions cannot be graded by string comparison: ask the model.
+  let judged: boolean | undefined;
+  const session = getQuizSession(req.params.id);
+  const question = session?.questions.find((item) => item.id === parsed.data.questionId);
+  if (question?.type === 'translation') {
+    try {
+      const verdict = await judgeTranslation(createTranslationJudgePrompt({
+        chinese: question.sentence,
+        reference: question.answer,
+        answer: parsed.data.response,
+        noteTitle: 'Mistake review',
+      }));
+      judged = verdict.isCorrect;
+    } catch (error) {
+      return fail(res, 500, error instanceof Error ? error.message : 'Unable to grade the translation.');
+    }
+  }
+
+  const updated = submitQuizAnswer(req.params.id, parsed.data, judged === undefined ? undefined : { isCorrect: judged });
   if (!updated) {
     return fail(res, 404, 'Quiz session not found.');
   }

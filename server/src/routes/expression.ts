@@ -3,19 +3,13 @@ import { z } from 'zod';
 import { fail, ok } from '../utils/http.js';
 import {
   askExpressionTutor,
-  createMistakeReviewRound,
   finishRound,
   getRound,
   judgeRoundAnswer,
   pickPracticeTopic,
   runPracticeTask,
 } from '../services/expressionPracticeService.js';
-import {
-  attachRoundToTask,
-  createLearningTask,
-  getLearningTask,
-  markLearningTaskReady,
-} from '../services/taskService.js';
+import { createLearningTask, getLearningTask } from '../services/taskService.js';
 import { getWritingTopicById } from '../services/writingService.js';
 import type { WritingTopicKind } from '../types/models.js';
 
@@ -77,19 +71,6 @@ expressionRouter.post('/practice', (req, res) => {
 });
 
 /** Task plus its generated round, for the practice page. */
-/** Review the translation mistakes already in the notebook (no model call). */
-expressionRouter.post('/mistakes/review', (_req, res) => {
-  const round = createMistakeReviewRound();
-  if (!round) {
-    return fail(res, 400, 'No translation mistakes to review.');
-  }
-
-  const task = createLearningTask('expression');
-  attachRoundToTask(task.id, round.id, round.questions.length);
-  const ready = markLearningTaskReady(task.id, { questionCount: round.questions.length, quizSessionId: null });
-  return ok(res, ready ?? task);
-});
-
 expressionRouter.get('/tasks/:taskId', (req, res) => {
   const task = getLearningTask(req.params.taskId);
   if (!task || task.type !== 'expression') {

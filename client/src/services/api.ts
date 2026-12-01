@@ -433,9 +433,6 @@ export const api = {
       http.post(`/expression/rounds/${roundId}/answer`, { questionId, answer }),
     );
   },
-  startTranslationMistakeReview() {
-    return unwrap<LearningTask>(http.post('/expression/mistakes/review'));
-  },
   askExpressionTutor(
     roundId: string,
     questionId: string,

@@ -4,7 +4,7 @@ type __VLS_Props = {
     questionId: string;
     word: string;
     sentence: string;
-    type: 'fill_blank' | 'listening';
+    type: 'fill_blank' | 'listening' | 'translation';
     answer: string;
     userResponse: string;
     isCorrect: boolean;

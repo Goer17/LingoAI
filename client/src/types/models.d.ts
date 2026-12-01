@@ -1,5 +1,5 @@
 export type WordType = 'word' | 'phrase';
-export type QuizType = 'fill_blank' | 'listening';
+export type QuizType = 'fill_blank' | 'listening' | 'translation';
 export type LearningTaskType = 'vocabulary' | 'listening' | 'expression';
 export type LearningTaskStatus = 'pending' | 'ready' | 'failed';
 export type QuizSourceType = 'vocabulary_task' | 'listening_task' | 'mistake_review';

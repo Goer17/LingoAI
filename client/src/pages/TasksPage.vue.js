@@ -1,11 +1,8 @@
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { api } from '@/services/api';
 import { useVocabularyStore } from '@/stores/vocabulary';
 const store = useVocabularyStore();
 const router = useRouter();
-const translationMistakes = computed(() => store.mistakes.filter((item) => item.source === 'expression'));
-const reviewableMistakes = computed(() => store.mistakes.filter((item) => item.source !== 'expression'));
 const error = ref('');
 const message = ref('');
 const startingTaskId = ref('');
@@ -136,13 +133,6 @@ async function startMistakeReview() {
     error.value = '';
     startingMistakeReview.value = true;
     try {
-        // Translation mistakes cannot become quiz questions; review them as a
-        // translation round instead. Mixed notebooks prefer the quiz review.
-        if (reviewableMistakes.value.length === 0 && translationMistakes.value.length > 0) {
-            const task = await api.startTranslationMistakeReview();
-            await router.push(`/expression-practice/${task.id}`);
-            return;
-        }
         const sessionId = await store.startMistakeReview();
         await router.push(`/quiz/${sessionId}`);
     }
@@ -351,10 +341,6 @@ __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)(
     ...{ class: "muted-text" },
 });
 (__VLS_ctx.store.mistakes.length);
-if (__VLS_ctx.translationMistakes.length) {
-    __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
-    (__VLS_ctx.translationMistakes.length);
-}
 if (__VLS_ctx.store.mistakes.length === 0) {
     __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
         ...{ class: "empty-copy" },
@@ -372,7 +358,7 @@ else {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
             ...{ class: "count-chip mistake-type-chip" },
         });
-        (item.source === 'expression' ? 'translation' : (item.type === 'fill_blank' ? 'fill' : 'listening'));
+        (item.type === 'fill_blank' ? 'fill' : (item.type === 'translation' ? 'translation' : 'listening'));
         __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
             ...{ class: "task-main" },
         });
@@ -383,25 +369,18 @@ else {
             title: (item.word),
         });
         (__VLS_ctx.truncateText(item.word, 36));
-        if (item.source === 'expression' && item.chinese) {
+        if (item.type === 'translation') {
             __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
                 ...{ class: "muted-text" },
-                title: (item.chinese),
+                title: (item.sentence),
             });
-            (__VLS_ctx.truncateText(item.chinese, 56));
+            (__VLS_ctx.truncateText(item.sentence, 56));
         }
         __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
             ...{ class: "muted-text" },
             title: (item.answer),
         });
         (__VLS_ctx.truncateText(item.answer, 56));
-        if (item.learnerAnswer) {
-            __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
-                ...{ class: "muted-text" },
-                title: (item.learnerAnswer),
-            });
-            (__VLS_ctx.truncateText(item.learnerAnswer, 56));
-        }
         __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
             ...{ class: "muted-text" },
         });
@@ -461,13 +440,11 @@ else {
 /** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
 /** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
 /** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
-/** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
 var __VLS_dollars;
 const __VLS_self = (await import('vue')).defineComponent({
     setup() {
         return {
             store: store,
-            translationMistakes: translationMistakes,
             error: error,
             message: message,
             startingTaskId: startingTaskId,

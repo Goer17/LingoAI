@@ -246,7 +246,7 @@ export function recordTranslationMistake(input: {
   const existing = mistakeRepository.list();
   const now = new Date().toISOString();
   const draft = {
-    type: 'fill_blank' as const,
+    type: 'translation' as const,
     word: input.reference,
     sentence: input.chinese,
     answer: input.reference,
@@ -317,7 +317,7 @@ export function clearTranslationMistake(chinese: string, reference: string) {
 
 export async function createMistakeReviewSession() {
   // Translation drills are reviewed by practising again, not as fill-blanks.
-  const mistakes = mistakeRepository.list().filter((item) => item.source !== 'expression').slice(0, 10);
+  const mistakes = mistakeRepository.list().slice(0, 10);
   if (mistakes.length === 0) {
     return null;
   }

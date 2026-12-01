@@ -2,10 +2,15 @@
   <section v-if="question" class="quiz-card">
     <div class="quiz-meta">
       <span>Question {{ index + 1 }} / {{ total }}</span>
-      <span>{{ question.type === 'fill_blank' ? 'Fill in the Blank' : 'Listening' }}</span>
+      <span>
+        {{ question.type === 'fill_blank' ? 'Fill in the Blank' : (question.type === 'translation' ? 'Translation' : 'Listening') }}
+      </span>
     </div>
     <p class="quiz-instruction">
-      <template v-if="question.type === 'fill_blank'">
+      <template v-if="question.type === 'translation'">
+        Translate this sentence into English.
+      </template>
+      <template v-else-if="question.type === 'fill_blank'">
         Complete the missing word. Keep the original spelling.
       </template>
       <template v-else>
@@ -76,7 +81,10 @@
         </template>
       </div>
       <div v-else class="sentence-box">
-        <template v-if="question.type === 'fill_blank' && showFillBlankWithInlineAnswer">
+        <template v-if="question.type === 'translation'">
+          {{ question.sentence }}
+        </template>
+        <template v-else-if="question.type === 'fill_blank' && showFillBlankWithInlineAnswer">
           <template v-for="segment in fillBlankSegments" :key="segment.key">
             <span v-if="segment.type === 'text'">{{ segment.text }}</span>
             <span v-else class="inline-blank-input inline-blank-readonly inline-blank-review-wrong fill-blank-inline-answer">

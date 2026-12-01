@@ -251,11 +251,13 @@ if (__VLS_ctx.question) {
     (__VLS_ctx.index + 1);
     (__VLS_ctx.total);
     __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
-    (__VLS_ctx.question.type === 'fill_blank' ? 'Fill in the Blank' : 'Listening');
+    (__VLS_ctx.question.type === 'fill_blank' ? 'Fill in the Blank' : (__VLS_ctx.question.type === 'translation' ? 'Translation' : 'Listening'));
     __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
         ...{ class: "quiz-instruction" },
     });
-    if (__VLS_ctx.question.type === 'fill_blank') {
+    if (__VLS_ctx.question.type === 'translation') {
+    }
+    else if (__VLS_ctx.question.type === 'fill_blank') {
     }
     else {
     }
@@ -372,7 +374,10 @@ if (__VLS_ctx.question) {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
             ...{ class: "sentence-box" },
         });
-        if (__VLS_ctx.question.type === 'fill_blank' && __VLS_ctx.showFillBlankWithInlineAnswer) {
+        if (__VLS_ctx.question.type === 'translation') {
+            (__VLS_ctx.question.sentence);
+        }
+        else if (__VLS_ctx.question.type === 'fill_blank' && __VLS_ctx.showFillBlankWithInlineAnswer) {
             for (const [segment] of __VLS_getVForSourceType((__VLS_ctx.fillBlankSegments))) {
                 (segment.key);
                 if (segment.type === 'text') {

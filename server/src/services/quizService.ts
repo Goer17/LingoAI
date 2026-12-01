@@ -101,6 +101,7 @@ export function addQuizAnswerVariant(
 export function submitQuizAnswer(
   id: string,
   payload: { questionId: string; response: string },
+  options?: { isCorrect?: boolean },
 ): QuizSession | null {
   const session = getQuizSession(id);
   if (!session) {
@@ -123,7 +124,8 @@ export function submitQuizAnswer(
     ...(question.answerVariants ?? []).map(normalizeQuizResponse),
     ...quizAliasRepository.listForQuestion(quizAnswerKey(question)).map(normalizeQuizResponse),
   ]);
-  const isCorrect = expectedSet.has(normalizedAnswer);
+  // Translation questions are marked by the model; everything else by comparison.
+  const isCorrect = options?.isCorrect ?? expectedSet.has(normalizedAnswer);
 
   const nextAnswers = [
     ...session.answers,
