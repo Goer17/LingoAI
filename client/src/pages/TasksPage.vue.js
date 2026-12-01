@@ -1,8 +1,10 @@
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useVocabularyStore } from '@/stores/vocabulary';
 const store = useVocabularyStore();
 const router = useRouter();
+const translationMistakes = computed(() => store.mistakes.filter((item) => item.source === 'expression'));
+const reviewableMistakes = computed(() => store.mistakes.filter((item) => item.source !== 'expression'));
 const error = ref('');
 const message = ref('');
 const startingTaskId = ref('');
@@ -334,13 +336,18 @@ __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElement
     ...{ onClick: (__VLS_ctx.startMistakeReview) },
     ...{ class: "button button-primary" },
     type: "button",
-    disabled: (__VLS_ctx.store.mistakes.length === 0 || __VLS_ctx.startingMistakeReview),
+    disabled: (__VLS_ctx.reviewableMistakes.length === 0 || __VLS_ctx.startingMistakeReview),
+    title: (__VLS_ctx.reviewableMistakes.length === 0 ? 'Translation mistakes are practised from the Expression page' : ''),
 });
 (__VLS_ctx.startingMistakeReview ? 'Opening...' : 'Start');
 __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
     ...{ class: "muted-text" },
 });
 (__VLS_ctx.store.mistakes.length);
+if (__VLS_ctx.translationMistakes.length) {
+    __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
+    (__VLS_ctx.translationMistakes.length);
+}
 if (__VLS_ctx.store.mistakes.length === 0) {
     __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
         ...{ class: "empty-copy" },
@@ -453,6 +460,8 @@ const __VLS_self = (await import('vue')).defineComponent({
     setup() {
         return {
             store: store,
+            translationMistakes: translationMistakes,
+            reviewableMistakes: reviewableMistakes,
             error: error,
             message: message,
             startingTaskId: startingTaskId,

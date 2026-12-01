@@ -750,7 +750,7 @@ vocabularyRouter.post('/tasks/listening/:groupId', (req, res) => {
 vocabularyRouter.post('/tasks/mistakes/start', async (_req, res) => {
   const session = await createMistakeReviewSession();
   if (!session) {
-    return fail(res, 400, 'No mistakes available.');
+    return fail(res, 400, 'No quiz mistakes to review. Translation mistakes are practised from the Expression page.');
   }
 
   return ok(res, { sessionId: session.id });

@@ -92,14 +92,18 @@
           <button
             class="button button-primary"
             type="button"
-            :disabled="store.mistakes.length === 0 || startingMistakeReview"
+            :disabled="reviewableMistakes.length === 0 || startingMistakeReview"
+            :title="reviewableMistakes.length === 0 ? 'Translation mistakes are practised from the Expression page' : ''"
             @click="startMistakeReview"
           >
             {{ startingMistakeReview ? 'Opening...' : 'Start' }}
           </button>
         </div>
 
-        <p class="muted-text">Total mistakes: {{ store.mistakes.length }}</p>
+        <p class="muted-text">
+          Total mistakes: {{ store.mistakes.length }}
+          <span v-if="translationMistakes.length"> · {{ translationMistakes.length }} translation</span>
+        </p>
         <p v-if="store.mistakes.length === 0" class="empty-copy">No mistakes yet.</p>
 
         <div v-else class="list-scroller">
@@ -128,13 +132,15 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useVocabularyStore } from '@/stores/vocabulary';
 import type { LearningTask } from '@/types/models';
 
 const store = useVocabularyStore();
 const router = useRouter();
+const translationMistakes = computed(() => store.mistakes.filter((item) => item.source === 'expression'));
+const reviewableMistakes = computed(() => store.mistakes.filter((item) => item.source !== 'expression'));
 const error = ref('');
 const message = ref('');
 const startingTaskId = ref('');
