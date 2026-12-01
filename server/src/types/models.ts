@@ -238,7 +238,7 @@ export interface ExpressionRound {
   topicIds: string[];
   topicTitles: string[];
   topicKinds: WritingTopicKind[];
-  source: 'manual' | 'daily';
+  source: 'manual' | 'daily' | 'mistake_review';
   createdAt: string;
   completedAt?: string;
   questions: ExpressionQuestion[];

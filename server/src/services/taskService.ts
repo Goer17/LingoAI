@@ -294,6 +294,27 @@ export function removeLearningTaskByRoundId(roundId: string) {
   return true;
 }
 
+/** Translation drills that are waiting in the notebook. */
+export function listTranslationMistakes() {
+  return mistakeRepository.list().filter((item) => item.source === 'expression');
+}
+
+/** Drop a translation mistake once the learner gets it right in a review. */
+export function clearTranslationMistake(chinese: string, reference: string) {
+  const match = mistakeRepository.list().find((item) => (
+    item.source === 'expression'
+    && item.sentence.trim() === chinese.trim()
+    && item.answer.trim() === reference.trim()
+  ));
+
+  if (!match) {
+    return false;
+  }
+
+  mistakeRepository.remove(match.id);
+  return true;
+}
+
 export async function createMistakeReviewSession() {
   // Translation drills are reviewed by practising again, not as fill-blanks.
   const mistakes = mistakeRepository.list().filter((item) => item.source !== 'expression').slice(0, 10);

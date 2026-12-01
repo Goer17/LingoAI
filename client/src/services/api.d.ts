@@ -164,6 +164,7 @@ export declare const api: {
         round: ExpressionRound;
         question: ExpressionQuestion;
     }>;
+    startTranslationMistakeReview(): Promise<LearningTask>;
     askExpressionTutor(roundId: string, questionId: string, message: string, history: Array<{
         role: "user" | "assistant";
         content: string;

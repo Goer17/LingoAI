@@ -1,5 +1,6 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { api } from '@/services/api';
 import { useVocabularyStore } from '@/stores/vocabulary';
 const store = useVocabularyStore();
 const router = useRouter();
@@ -135,6 +136,13 @@ async function startMistakeReview() {
     error.value = '';
     startingMistakeReview.value = true;
     try {
+        // Translation mistakes cannot become quiz questions; review them as a
+        // translation round instead. Mixed notebooks prefer the quiz review.
+        if (reviewableMistakes.value.length === 0 && translationMistakes.value.length > 0) {
+            const task = await api.startTranslationMistakeReview();
+            await router.push(`/expression-practice/${task.id}`);
+            return;
+        }
         const sessionId = await store.startMistakeReview();
         await router.push(`/quiz/${sessionId}`);
     }
@@ -336,8 +344,7 @@ __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElement
     ...{ onClick: (__VLS_ctx.startMistakeReview) },
     ...{ class: "button button-primary" },
     type: "button",
-    disabled: (__VLS_ctx.reviewableMistakes.length === 0 || __VLS_ctx.startingMistakeReview),
-    title: (__VLS_ctx.reviewableMistakes.length === 0 ? 'Translation mistakes are practised from the Expression page' : ''),
+    disabled: (__VLS_ctx.store.mistakes.length === 0 || __VLS_ctx.startingMistakeReview),
 });
 (__VLS_ctx.startingMistakeReview ? 'Opening...' : 'Start');
 __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
@@ -461,7 +468,6 @@ const __VLS_self = (await import('vue')).defineComponent({
         return {
             store: store,
             translationMistakes: translationMistakes,
-            reviewableMistakes: reviewableMistakes,
             error: error,
             message: message,
             startingTaskId: startingTaskId,

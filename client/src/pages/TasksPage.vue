@@ -92,8 +92,7 @@
           <button
             class="button button-primary"
             type="button"
-            :disabled="reviewableMistakes.length === 0 || startingMistakeReview"
-            :title="reviewableMistakes.length === 0 ? 'Translation mistakes are practised from the Expression page' : ''"
+            :disabled="store.mistakes.length === 0 || startingMistakeReview"
             @click="startMistakeReview"
           >
             {{ startingMistakeReview ? 'Opening...' : 'Start' }}
@@ -134,6 +133,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { api } from '@/services/api';
 import { useVocabularyStore } from '@/stores/vocabulary';
 import type { LearningTask } from '@/types/models';
 
@@ -282,6 +282,14 @@ async function startMistakeReview() {
   error.value = '';
   startingMistakeReview.value = true;
   try {
+    // Translation mistakes cannot become quiz questions; review them as a
+    // translation round instead. Mixed notebooks prefer the quiz review.
+    if (reviewableMistakes.value.length === 0 && translationMistakes.value.length > 0) {
+      const task = await api.startTranslationMistakeReview();
+      await router.push(`/expression-practice/${task.id}`);
+      return;
+    }
+
     const sessionId = await store.startMistakeReview();
     await router.push(`/quiz/${sessionId}`);
   } catch (err) {

@@ -11,6 +11,8 @@ import {
 import type { ExpressionQuestion, ExpressionRound, WritingTopic, WritingTopicKind } from '../types/models.js';
 import {
   attachRoundToTask,
+  clearTranslationMistake,
+  listTranslationMistakes,
   markLearningTaskFailed,
   markLearningTaskReady,
   recordTranslationMistake,
@@ -120,6 +122,34 @@ export async function generateRound(options: {
   return round;
 }
 
+/**
+ * Review round built straight from the translation mistakes already in the
+ * notebook: same Chinese prompt, same reference, no model call.
+ */
+export function createMistakeReviewRound(limit = 20): ExpressionRound | null {
+  const mistakes = listTranslationMistakes().slice(-limit);
+  if (mistakes.length === 0) {
+    return null;
+  }
+
+  const round: ExpressionRound = {
+    id: createId('expr-round'),
+    topicIds: [],
+    topicTitles: ['Mistakes'],
+    topicKinds: [],
+    source: 'mistake_review',
+    createdAt: new Date().toISOString(),
+    questions: mistakes.map((item) => ({
+      id: createId('expr-q'),
+      chinese: item.sentence,
+      reference: item.answer,
+    })),
+  };
+
+  expressionRoundRepository.save(round);
+  return round;
+}
+
 export async function judgeRoundAnswer(roundId: string, questionId: string, answer: string) {
   const round = expressionRoundRepository.getById(roundId);
   if (!round) {
@@ -157,6 +187,8 @@ export async function judgeRoundAnswer(roundId: string, questionId: string, answ
       corrected: verdict.corrected,
       reason: verdict.reason,
     });
+  } else if (round.source === 'mistake_review') {
+    clearTranslationMistake(question.chinese, question.reference);
   }
 
   return { round, question };
