@@ -258,6 +258,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             end: number;
             answer: string;
         }[] | undefined;
+        source?: "quiz" | "expression" | undefined;
+        chinese?: string | undefined;
+        learnerAnswer?: string | undefined;
+        corrected?: string | undefined;
+        reason?: string | undefined;
     }[], MistakeEntry[] | {
         id: string;
         createdAt: string;
@@ -274,6 +279,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             end: number;
             answer: string;
         }[] | undefined;
+        source?: "quiz" | "expression" | undefined;
+        chinese?: string | undefined;
+        learnerAnswer?: string | undefined;
+        corrected?: string | undefined;
+        reason?: string | undefined;
     }[]>;
     tasksLoading: import("vue").Ref<boolean, boolean>;
     listeningItems: import("vue").Ref<{
@@ -685,6 +695,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             end: number;
             answer: string;
         }[] | undefined;
+        source?: "quiz" | "expression" | undefined;
+        chinese?: string | undefined;
+        learnerAnswer?: string | undefined;
+        corrected?: string | undefined;
+        reason?: string | undefined;
     }[], MistakeEntry[] | {
         id: string;
         createdAt: string;
@@ -701,6 +716,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             end: number;
             answer: string;
         }[] | undefined;
+        source?: "quiz" | "expression" | undefined;
+        chinese?: string | undefined;
+        learnerAnswer?: string | undefined;
+        corrected?: string | undefined;
+        reason?: string | undefined;
     }[]>;
     tasksLoading: import("vue").Ref<boolean, boolean>;
     listeningItems: import("vue").Ref<{
@@ -1112,6 +1132,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             end: number;
             answer: string;
         }[] | undefined;
+        source?: "quiz" | "expression" | undefined;
+        chinese?: string | undefined;
+        learnerAnswer?: string | undefined;
+        corrected?: string | undefined;
+        reason?: string | undefined;
     }[], MistakeEntry[] | {
         id: string;
         createdAt: string;
@@ -1128,6 +1153,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             end: number;
             answer: string;
         }[] | undefined;
+        source?: "quiz" | "expression" | undefined;
+        chinese?: string | undefined;
+        learnerAnswer?: string | undefined;
+        corrected?: string | undefined;
+        reason?: string | undefined;
     }[]>;
     tasksLoading: import("vue").Ref<boolean, boolean>;
     listeningItems: import("vue").Ref<{

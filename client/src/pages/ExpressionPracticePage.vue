@@ -87,6 +87,31 @@
           <span>Reference</span> {{ current.reference }}
         </p>
       </div>
+
+      <form v-if="revealed" class="practice-chat" @submit.prevent="askTutor">
+        <div v-if="chat.length" class="practice-chat-log">
+          <p v-for="(turn, i) in chat" :key="i" class="practice-chat-turn" :class="turn.role">
+            <span class="practice-chat-role">{{ turn.role === 'user' ? 'You' : 'Tutor' }}</span>
+            <span class="practice-chat-text">{{ turn.content }}</span>
+          </p>
+        </div>
+        <div class="practice-chat-form">
+          <input
+            v-model="chatDraft"
+            type="text"
+            placeholder="Ask the tutor about this sentence…"
+            :disabled="chatLoading"
+          />
+          <button
+            class="button button-secondary button-tight"
+            type="submit"
+            :disabled="chatLoading || !chatDraft.trim()"
+          >
+            {{ chatLoading ? 'Thinking…' : 'Ask' }}
+          </button>
+        </div>
+        <p v-if="chatError" class="error-text practice-chat-error">{{ chatError }}</p>
+      </form>
     </section>
   </section>
 </template>
@@ -111,6 +136,10 @@ const judging = ref(false);
 const revealed = ref(false);
 const finishedRound = ref<ExpressionRound | null>(null);
 const starting = ref(false);
+const chat = ref<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
+const chatDraft = ref('');
+const chatLoading = ref(false);
+const chatError = ref('');
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -180,9 +209,35 @@ async function submit() {
   }
 }
 
+/** Follow-up question about the item that was just marked. */
+async function askTutor() {
+  const question = current.value;
+  const roundId = round.value?.id;
+  const message = chatDraft.value.trim();
+  if (!question || !roundId || !message || chatLoading.value) {
+    return;
+  }
+
+  chatError.value = '';
+  chatLoading.value = true;
+  chatDraft.value = '';
+  chat.value = [...chat.value, { role: 'user', content: message }];
+  try {
+    const data = await api.askExpressionTutor(roundId, question.id, message, chat.value.slice(0, -1));
+    chat.value = [...chat.value, { role: 'assistant', content: data.reply }];
+  } catch (err) {
+    chatError.value = err instanceof Error ? err.message : 'Tutor chat failed.';
+  } finally {
+    chatLoading.value = false;
+  }
+}
+
 async function next() {
   revealed.value = false;
   draft.value = '';
+  chat.value = [];
+  chatDraft.value = '';
+  chatError.value = '';
   if (index.value + 1 < total.value) {
     index.value += 1;
     return;

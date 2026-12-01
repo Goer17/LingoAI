@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { fail, ok } from '../utils/http.js';
 import {
+  askExpressionTutor,
   finishRound,
   getRound,
   judgeRoundAnswer,
@@ -14,6 +15,19 @@ import type { WritingTopicKind } from '../types/models.js';
 
 const practiceSchema = z.object({
   topicId: z.string().min(1).optional(),
+});
+
+const chatSchema = z.object({
+  questionId: z.string().min(1),
+  message: z.string().trim().min(1).max(2000),
+  history: z
+    .array(z.object({
+      role: z.enum(['user', 'assistant']),
+      content: z.string(),
+    }))
+    .max(40)
+    .optional()
+    .default([]),
 });
 
 const answerSchema = z.object({
@@ -101,4 +115,27 @@ expressionRouter.post('/rounds/:id/finish', (req, res) => {
   }
 
   return ok(res, round);
+});
+/** Tutor follow-up about one translation item, after it was judged. */
+expressionRouter.post('/rounds/:id/chat', async (req, res) => {
+  const parsed = chatSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return fail(res, 400, 'Message is required.');
+  }
+
+  try {
+    const reply = await askExpressionTutor(
+      req.params.id,
+      parsed.data.questionId,
+      parsed.data.message,
+      parsed.data.history,
+    );
+    if (reply === null) {
+      return fail(res, 404, 'Question not found.');
+    }
+
+    return ok(res, { reply });
+  } catch (error) {
+    return fail(res, 500, error instanceof Error ? error.message : 'Tutor chat failed.');
+  }
 });

@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router';
 import { api } from '@/services/api';
 import { useConfirmStore } from '@/stores/confirm';
 import { useWritingStore } from '@/stores/writing';
-import MarkdownNoteEditor from '@/components/MarkdownNoteEditor.vue';
+import MarkdownRichEditor from '@/components/MarkdownRichEditor.vue';
 const store = useWritingStore();
 const router = useRouter();
 const confirm = useConfirmStore();
@@ -340,9 +340,9 @@ if (__VLS_ctx.selected) {
         ...{ class: "button button-secondary button-tight" },
         type: "button",
     });
-    /** @type {[typeof MarkdownNoteEditor, ]} */ ;
+    /** @type {[typeof MarkdownRichEditor, ]} */ ;
     // @ts-ignore
-    const __VLS_0 = __VLS_asFunctionalComponent(MarkdownNoteEditor, new MarkdownNoteEditor({
+    const __VLS_0 = __VLS_asFunctionalComponent(MarkdownRichEditor, new MarkdownRichEditor({
         ...{ 'onUpdate:value': {} },
         value: (__VLS_ctx.draft),
         ...{ class: "expression-surface" },
@@ -431,7 +431,7 @@ var __VLS_dollars;
 const __VLS_self = (await import('vue')).defineComponent({
     setup() {
         return {
-            MarkdownNoteEditor: MarkdownNoteEditor,
+            MarkdownRichEditor: MarkdownRichEditor,
             store: store,
             newTitle: newTitle,
             adding: adding,

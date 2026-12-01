@@ -14,6 +14,10 @@ const judging = ref(false);
 const revealed = ref(false);
 const finishedRound = ref(null);
 const starting = ref(false);
+const chat = ref([]);
+const chatDraft = ref('');
+const chatLoading = ref(false);
+const chatError = ref('');
 let pollTimer = null;
 const current = computed(() => round.value?.questions[index.value] ?? null);
 const total = computed(() => round.value?.questions.length ?? 0);
@@ -74,9 +78,35 @@ async function submit() {
         judging.value = false;
     }
 }
+/** Follow-up question about the item that was just marked. */
+async function askTutor() {
+    const question = current.value;
+    const roundId = round.value?.id;
+    const message = chatDraft.value.trim();
+    if (!question || !roundId || !message || chatLoading.value) {
+        return;
+    }
+    chatError.value = '';
+    chatLoading.value = true;
+    chatDraft.value = '';
+    chat.value = [...chat.value, { role: 'user', content: message }];
+    try {
+        const data = await api.askExpressionTutor(roundId, question.id, message, chat.value.slice(0, -1));
+        chat.value = [...chat.value, { role: 'assistant', content: data.reply }];
+    }
+    catch (err) {
+        chatError.value = err instanceof Error ? err.message : 'Tutor chat failed.';
+    }
+    finally {
+        chatLoading.value = false;
+    }
+}
 async function next() {
     revealed.value = false;
     draft.value = '';
+    chat.value = [];
+    chatDraft.value = '';
+    chatError.value = '';
     if (index.value + 1 < total.value) {
         index.value += 1;
         return;
@@ -307,6 +337,53 @@ else if (__VLS_ctx.current) {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
         (__VLS_ctx.current.reference);
     }
+    if (__VLS_ctx.revealed) {
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.form, __VLS_intrinsicElements.form)({
+            ...{ onSubmit: (__VLS_ctx.askTutor) },
+            ...{ class: "practice-chat" },
+        });
+        if (__VLS_ctx.chat.length) {
+            __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
+                ...{ class: "practice-chat-log" },
+            });
+            for (const [turn, i] of __VLS_getVForSourceType((__VLS_ctx.chat))) {
+                __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
+                    key: (i),
+                    ...{ class: "practice-chat-turn" },
+                    ...{ class: (turn.role) },
+                });
+                __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
+                    ...{ class: "practice-chat-role" },
+                });
+                (turn.role === 'user' ? 'You' : 'Tutor');
+                __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
+                    ...{ class: "practice-chat-text" },
+                });
+                (turn.content);
+            }
+        }
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
+            ...{ class: "practice-chat-form" },
+        });
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.input)({
+            value: (__VLS_ctx.chatDraft),
+            type: "text",
+            placeholder: "Ask the tutor about this sentence…",
+            disabled: (__VLS_ctx.chatLoading),
+        });
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElements.button)({
+            ...{ class: "button button-secondary button-tight" },
+            type: "submit",
+            disabled: (__VLS_ctx.chatLoading || !__VLS_ctx.chatDraft.trim()),
+        });
+        (__VLS_ctx.chatLoading ? 'Thinking…' : 'Ask');
+        if (__VLS_ctx.chatError) {
+            __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
+                ...{ class: "error-text practice-chat-error" },
+            });
+            (__VLS_ctx.chatError);
+        }
+    }
 }
 /** @type {__VLS_StyleScopedClasses['practice-page']} */ ;
 /** @type {__VLS_StyleScopedClasses['practice-head']} */ ;
@@ -355,6 +432,17 @@ else if (__VLS_ctx.current) {
 /** @type {__VLS_StyleScopedClasses['practice-verdict-reason']} */ ;
 /** @type {__VLS_StyleScopedClasses['practice-verdict-line']} */ ;
 /** @type {__VLS_StyleScopedClasses['practice-verdict-line']} */ ;
+/** @type {__VLS_StyleScopedClasses['practice-chat']} */ ;
+/** @type {__VLS_StyleScopedClasses['practice-chat-log']} */ ;
+/** @type {__VLS_StyleScopedClasses['practice-chat-turn']} */ ;
+/** @type {__VLS_StyleScopedClasses['practice-chat-role']} */ ;
+/** @type {__VLS_StyleScopedClasses['practice-chat-text']} */ ;
+/** @type {__VLS_StyleScopedClasses['practice-chat-form']} */ ;
+/** @type {__VLS_StyleScopedClasses['button']} */ ;
+/** @type {__VLS_StyleScopedClasses['button-secondary']} */ ;
+/** @type {__VLS_StyleScopedClasses['button-tight']} */ ;
+/** @type {__VLS_StyleScopedClasses['error-text']} */ ;
+/** @type {__VLS_StyleScopedClasses['practice-chat-error']} */ ;
 var __VLS_dollars;
 const __VLS_self = (await import('vue')).defineComponent({
     setup() {
@@ -369,12 +457,17 @@ const __VLS_self = (await import('vue')).defineComponent({
             revealed: revealed,
             finishedRound: finishedRound,
             starting: starting,
+            chat: chat,
+            chatDraft: chatDraft,
+            chatLoading: chatLoading,
+            chatError: chatError,
             current: current,
             total: total,
             correctCount: correctCount,
             failed: failed,
             headerTitle: headerTitle,
             submit: submit,
+            askTutor: askTutor,
             next: next,
             startAnother: startAnother,
         };

@@ -433,6 +433,16 @@ export const api = {
       http.post(`/expression/rounds/${roundId}/answer`, { questionId, answer }),
     );
   },
+  askExpressionTutor(
+    roundId: string,
+    questionId: string,
+    message: string,
+    history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  ) {
+    return unwrap<{ reply: string }>(
+      http.post(`/expression/rounds/${roundId}/chat`, { questionId, message, history }),
+    );
+  },
   finishExpressionRound(roundId: string) {
     return unwrap<ExpressionRound>(http.post(`/expression/rounds/${roundId}/finish`));
   },

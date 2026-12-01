@@ -95,7 +95,7 @@
             </div>
           </header>
 
-          <MarkdownNoteEditor
+          <MarkdownRichEditor
             :value="draft"
             class="expression-surface"
             @update:value="draft = $event"
@@ -130,7 +130,7 @@ import { useRouter } from 'vue-router';
 import { api } from '@/services/api';
 import { useConfirmStore } from '@/stores/confirm';
 import { useWritingStore } from '@/stores/writing';
-import MarkdownNoteEditor from '@/components/MarkdownNoteEditor.vue';
+import MarkdownRichEditor from '@/components/MarkdownRichEditor.vue';
 
 const store = useWritingStore();
 const router = useRouter();

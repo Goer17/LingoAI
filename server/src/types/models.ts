@@ -159,6 +159,13 @@ export interface MistakeEntry {
   audioUrl?: string;
   imageUrl?: string;
   blanks?: QuizBlank[];
+  /** Where the entry came from; translation drills are not quiz questions. */
+  source?: 'quiz' | 'expression';
+  /** Translation drills: the Chinese prompt and what the learner wrote. */
+  chinese?: string;
+  learnerAnswer?: string;
+  corrected?: string;
+  reason?: string;
 }
 
 export interface SearchResult {

@@ -331,6 +331,9 @@ export const api = {
     submitExpressionAnswer(roundId, questionId, answer) {
         return unwrap(http.post(`/expression/rounds/${roundId}/answer`, { questionId, answer }));
     },
+    askExpressionTutor(roundId, questionId, message, history) {
+        return unwrap(http.post(`/expression/rounds/${roundId}/chat`, { questionId, message, history }));
+    },
     finishExpressionRound(roundId) {
         return unwrap(http.post(`/expression/rounds/${roundId}/finish`));
     },

@@ -104,12 +104,20 @@
 
         <div v-else class="list-scroller">
           <article v-for="item in store.mistakes" :key="item.id" class="task-row mistake-row">
-            <span class="count-chip mistake-type-chip">{{ item.type === 'fill_blank' ? 'fill' : 'listening' }}</span>
+            <span class="count-chip mistake-type-chip">
+              {{ item.source === 'expression' ? 'translation' : (item.type === 'fill_blank' ? 'fill' : 'listening') }}
+            </span>
             <div class="task-main">
               <div class="inline-heading">
                 <strong :title="item.word">{{ truncateText(item.word, 36) }}</strong>
               </div>
+              <p v-if="item.source === 'expression' && item.chinese" class="muted-text" :title="item.chinese">
+                Chinese: {{ truncateText(item.chinese, 56) }}
+              </p>
               <p class="muted-text" :title="item.answer">Answer: {{ truncateText(item.answer, 56) }}</p>
+              <p v-if="item.learnerAnswer" class="muted-text" :title="item.learnerAnswer">
+                You wrote: {{ truncateText(item.learnerAnswer, 56) }}
+              </p>
               <p class="muted-text">Updated: {{ formatDate(item.updatedAt) }}</p>
             </div>
           </article>

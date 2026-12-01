@@ -164,6 +164,12 @@ export declare const api: {
         round: ExpressionRound;
         question: ExpressionQuestion;
     }>;
+    askExpressionTutor(roundId: string, questionId: string, message: string, history: Array<{
+        role: "user" | "assistant";
+        content: string;
+    }>): Promise<{
+        reply: string;
+    }>;
     finishExpressionRound(roundId: string): Promise<ExpressionRound>;
     listReadingCategories(): Promise<ReadingCategory[]>;
     createReadingCategory(name: string): Promise<ReadingCategory>;

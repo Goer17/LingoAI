@@ -1,7 +1,7 @@
 import { expressionRoundRepository } from '../db/expressionRounds.js';
 import { createExpressionQuestionsPrompt } from '../prompts/expressionQuestionsPrompt.js';
 import { createTranslationJudgePrompt } from '../prompts/expressionJudgePrompt.js';
-import { generateExpressionQuestions, judgeTranslation } from './openaiService.js';
+import { askWordChat, generateExpressionQuestions, judgeTranslation } from './openaiService.js';
 import { getSettings } from './settingsService.js';
 import {
   getWritingTopicById,
@@ -9,7 +9,14 @@ import {
   updateWritingTopicFamiliarity,
 } from './writingService.js';
 import type { ExpressionQuestion, ExpressionRound, WritingTopic, WritingTopicKind } from '../types/models.js';
-import { attachRoundToTask, markLearningTaskFailed, markLearningTaskReady } from './taskService.js';
+import {
+  attachRoundToTask,
+  markLearningTaskFailed,
+  markLearningTaskReady,
+  recordTranslationMistake,
+  removeLearningTaskByRoundId,
+} from './taskService.js';
+import { createExpressionChatPrompt } from '../prompts/expressionChatPrompt.js';
 import { createId } from '../utils/id.js';
 
 /** Rounds fed back to the model so it can avoid repeats and target weak spots. */
@@ -142,6 +149,16 @@ export async function judgeRoundAnswer(roundId: string, questionId: string, answ
   question.corrected = verdict.corrected;
   expressionRoundRepository.save(round);
 
+  if (!verdict.isCorrect) {
+    recordTranslationMistake({
+      chinese: question.chinese,
+      reference: question.reference,
+      learnerAnswer: trimmed,
+      corrected: verdict.corrected,
+      reason: verdict.reason,
+    });
+  }
+
   return { round, question };
 }
 
@@ -197,7 +214,39 @@ export function finishRound(roundId: string) {
   round.knownAfter = anyKnown;
 
   expressionRoundRepository.save(round);
+  removeLearningTaskByRoundId(round.id);
   return round;
+}
+
+/** Tutor follow-up about one item, kept in page state by the client. */
+export async function askExpressionTutor(
+  roundId: string,
+  questionId: string,
+  message: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+) {
+  const round = expressionRoundRepository.getById(roundId);
+  if (!round) {
+    return null;
+  }
+
+  const question = round.questions.find((item) => item.id === questionId);
+  if (!question) {
+    return null;
+  }
+
+  const prompt = createExpressionChatPrompt({
+    chinese: question.chinese,
+    reference: question.reference,
+    learnerAnswer: question.answer,
+    corrected: question.corrected,
+    reason: question.reason,
+    noteTitle: round.topicTitles[0] ?? 'Notes',
+    history,
+    message,
+  });
+
+  return askWordChat(prompt, 'You are a concise, encouraging English tutor. Use short paragraphs and at most one bullet list.');
 }
 
 /**

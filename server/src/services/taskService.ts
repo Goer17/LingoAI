@@ -231,8 +231,72 @@ export function removeMistakeForQuestion(session: QuizSession, questionId: strin
   return removeMistakeEntries(matched.map((item) => item.id));
 }
 
+/**
+ * Record a wrong translation attempt in the mistakes notebook. Stored as a
+ * `fill_blank` entry so the existing notebook UI renders it; `source` marks it
+ * as a translation drill so quiz review skips it.
+ */
+export function recordTranslationMistake(input: {
+  chinese: string;
+  reference: string;
+  learnerAnswer: string;
+  corrected?: string;
+  reason?: string;
+}) {
+  const existing = mistakeRepository.list();
+  const now = new Date().toISOString();
+  const draft = {
+    type: 'fill_blank' as const,
+    word: input.reference,
+    sentence: input.chinese,
+    answer: input.reference,
+    source: 'expression' as const,
+    chinese: input.chinese,
+    learnerAnswer: input.learnerAnswer,
+    ...(input.corrected ? { corrected: input.corrected } : {}),
+    ...(input.reason ? { reason: input.reason } : {}),
+  };
+
+  const matched = existing.find((item) => (
+    item.source === 'expression'
+    && item.sentence.trim() === input.chinese.trim()
+    && item.answer.trim() === input.reference.trim()
+  ));
+
+  if (matched) {
+    mistakeRepository.save({
+      ...matched,
+      ...draft,
+      updatedAt: now,
+    });
+    return matched.id;
+  }
+
+  const entry: MistakeEntry = {
+    id: createId('mistake'),
+    createdAt: now,
+    updatedAt: now,
+    ...draft,
+  };
+  mistakeRepository.save(entry);
+  return entry.id;
+}
+
+/** Drop the practice task once its round is finished. */
+export function removeLearningTaskByRoundId(roundId: string) {
+  const task = taskRepository.list().find((item) => item.roundId === roundId);
+  if (!task) {
+    return false;
+  }
+
+  taskRepository.remove(task.id);
+  clearTaskProgress(task.id);
+  return true;
+}
+
 export async function createMistakeReviewSession() {
-  const mistakes = mistakeRepository.list().slice(0, 10);
+  // Translation drills are reviewed by practising again, not as fill-blanks.
+  const mistakes = mistakeRepository.list().filter((item) => item.source !== 'expression').slice(0, 10);
   if (mistakes.length === 0) {
     return null;
   }

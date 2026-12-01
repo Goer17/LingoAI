@@ -358,7 +358,7 @@ else {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
             ...{ class: "count-chip mistake-type-chip" },
         });
-        (item.type === 'fill_blank' ? 'fill' : 'listening');
+        (item.source === 'expression' ? 'translation' : (item.type === 'fill_blank' ? 'fill' : 'listening'));
         __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
             ...{ class: "task-main" },
         });
@@ -369,11 +369,25 @@ else {
             title: (item.word),
         });
         (__VLS_ctx.truncateText(item.word, 36));
+        if (item.source === 'expression' && item.chinese) {
+            __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
+                ...{ class: "muted-text" },
+                title: (item.chinese),
+            });
+            (__VLS_ctx.truncateText(item.chinese, 56));
+        }
         __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
             ...{ class: "muted-text" },
             title: (item.answer),
         });
         (__VLS_ctx.truncateText(item.answer, 56));
+        if (item.learnerAnswer) {
+            __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
+                ...{ class: "muted-text" },
+                title: (item.learnerAnswer),
+            });
+            (__VLS_ctx.truncateText(item.learnerAnswer, 56));
+        }
         __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
             ...{ class: "muted-text" },
         });
@@ -430,6 +444,8 @@ else {
 /** @type {__VLS_StyleScopedClasses['mistake-type-chip']} */ ;
 /** @type {__VLS_StyleScopedClasses['task-main']} */ ;
 /** @type {__VLS_StyleScopedClasses['inline-heading']} */ ;
+/** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
+/** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
 /** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
 /** @type {__VLS_StyleScopedClasses['muted-text']} */ ;
 var __VLS_dollars;
