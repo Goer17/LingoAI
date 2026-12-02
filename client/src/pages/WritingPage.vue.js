@@ -145,8 +145,18 @@ async function handlePractice() {
     practising.value = true;
     try {
         await persist();
-        const task = await api.createExpressionPractice(topic.id);
-        await router.push(`/expression-practice/${task.id}`);
+        let task = await api.createExpressionPractice(topic.id);
+        // Generation runs in the background: wait for the quiz session, then open
+        // the normal quiz page so practice looks exactly like any other quiz.
+        const startedAt = Date.now();
+        while (task.status === 'pending' && Date.now() - startedAt < 180000) {
+            await new Promise((resolve) => setTimeout(resolve, 2500));
+            task = await api.getExpressionTask(task.id);
+        }
+        if (task.status !== 'ready' || !task.quizSessionId) {
+            throw new Error(task.error || 'Question generation failed.');
+        }
+        await router.push(`/quiz/${task.quizSessionId}`);
     }
     catch (err) {
         error.value = err instanceof Error ? err.message : 'Failed to start practice.';

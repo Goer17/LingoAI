@@ -443,6 +443,25 @@ if (__VLS_ctx.question) {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.strong, __VLS_intrinsicElements.strong)({});
         (__VLS_ctx.question.answer);
     }
+    if (__VLS_ctx.awaitingNext && __VLS_ctx.question?.type === 'translation' && (__VLS_ctx.judgePolished || __VLS_ctx.judgeReason)) {
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
+            ...{ class: "quiz-judge-note" },
+        });
+        if (__VLS_ctx.judgePolished) {
+            __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
+                ...{ class: "quiz-judge-line" },
+            });
+            __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
+            (__VLS_ctx.judgePolished);
+        }
+        if (__VLS_ctx.judgeReason) {
+            __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
+                ...{ class: "quiz-judge-line" },
+            });
+            __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({});
+            (__VLS_ctx.judgeReason);
+        }
+    }
     if (__VLS_ctx.feedback) {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.p, __VLS_intrinsicElements.p)({
             ...{ class: (__VLS_ctx.feedbackIsCorrect ? 'success-text quiz-inline-feedback' : 'error-text quiz-inline-feedback') },
@@ -508,6 +527,9 @@ if (__VLS_ctx.question) {
 /** @type {__VLS_StyleScopedClasses['button']} */ ;
 /** @type {__VLS_StyleScopedClasses['button-primary']} */ ;
 /** @type {__VLS_StyleScopedClasses['quiz-answer-reveal']} */ ;
+/** @type {__VLS_StyleScopedClasses['quiz-judge-note']} */ ;
+/** @type {__VLS_StyleScopedClasses['quiz-judge-line']} */ ;
+/** @type {__VLS_StyleScopedClasses['quiz-judge-line']} */ ;
 /** @type {__VLS_StyleScopedClasses['feedback-icon']} */ ;
 /** @type {__VLS_StyleScopedClasses['feedback-icon']} */ ;
 var __VLS_dollars;

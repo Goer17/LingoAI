@@ -101,7 +101,7 @@ export function addQuizAnswerVariant(
 export function submitQuizAnswer(
   id: string,
   payload: { questionId: string; response: string },
-  options?: { isCorrect?: boolean },
+  options?: { isCorrect?: boolean; reason?: string; corrected?: string },
 ): QuizSession | null {
   const session = getQuizSession(id);
   if (!session) {
@@ -133,6 +133,8 @@ export function submitQuizAnswer(
       questionId: payload.questionId,
       response: payload.response,
       isCorrect,
+      ...(options?.reason ? { reason: options.reason } : {}),
+      ...(options?.corrected ? { corrected: options.corrected } : {}),
     },
   ];
 

@@ -2,7 +2,7 @@ export type WordType = 'word' | 'phrase';
 export type QuizType = 'fill_blank' | 'listening' | 'translation';
 export type LearningTaskType = 'vocabulary' | 'listening' | 'expression';
 export type LearningTaskStatus = 'pending' | 'ready' | 'failed';
-export type QuizSourceType = 'vocabulary_task' | 'listening_task' | 'mistake_review';
+export type QuizSourceType = 'vocabulary_task' | 'listening_task' | 'mistake_review' | 'expression_task';
 
 export interface Meaning {
   partOfSpeech: string;
@@ -116,8 +116,13 @@ export interface QuizSession {
     questionId: string;
     response: string;
     isCorrect: boolean;
+    /** Translation questions: the model's verdict text. */
+    reason?: string;
+    corrected?: string;
   }>;
   completed: boolean;
+  /** Expression practice: the notes this session drills, for familiarity. */
+  expressionTopicIds?: string[];
 }
 
 export interface TaskProgress {

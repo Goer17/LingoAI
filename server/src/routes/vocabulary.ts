@@ -20,6 +20,7 @@ import { resolvePronunciation } from '../services/commonPronunciationService.js'
 import { enqueueAutoImageGeneration } from '../services/autoImageService.js';
 import { getSettings } from '../services/settingsService.js';
 import { getTaskProgress, setTaskProgress } from '../services/taskProgressService.js';
+import { completeExpressionSession } from '../services/expressionPracticeService.js';
 import type { TaskProgress } from '../services/taskProgressService.js';
 import { addQuizAnswerVariant, createQuizSession, getQuizSession, pickQuizEntries, rememberAcceptedQuizAnswer, setQuizAnswerCorrectness, setQuizQuestionImage, submitQuizAnswer, updateQuizSession } from '../services/quizService.js';
 import {
@@ -39,7 +40,7 @@ import {
 } from '../services/taskService.js';
 import { createId } from '../utils/id.js';
 import { fail, ok } from '../utils/http.js';
-import type { Meaning, QuizBlank, QuizDraftQuestion, QuizQuestion, VocabularyEntry } from '../types/models.js';
+import type { Meaning, QuizBlank, QuizDraftQuestion, QuizQuestion, QuizSession, VocabularyEntry } from '../types/models.js';
 
 const searchSchema = z.object({
   query: z.string().min(1),
@@ -1086,6 +1087,7 @@ vocabularyRouter.post('/quiz/:id/answer', async (req, res) => {
 
   // Translation questions cannot be graded by string comparison: ask the model.
   let judged: boolean | undefined;
+  let feedback: { reason: string; corrected: string } | undefined;
   const session = getQuizSession(req.params.id);
   const question = session?.questions.find((item) => item.id === parsed.data.questionId);
   if (question?.type === 'translation') {
@@ -1094,21 +1096,30 @@ vocabularyRouter.post('/quiz/:id/answer', async (req, res) => {
         chinese: question.sentence,
         reference: question.answer,
         answer: parsed.data.response,
-        noteTitle: 'Mistake review',
+        noteTitle: 'Translation',
       }));
       judged = verdict.isCorrect;
+      feedback = { reason: verdict.reason, corrected: verdict.corrected };
     } catch (error) {
       return fail(res, 500, error instanceof Error ? error.message : 'Unable to grade the translation.');
     }
   }
 
-  const updated = submitQuizAnswer(req.params.id, parsed.data, judged === undefined ? undefined : { isCorrect: judged });
+  const updated = submitQuizAnswer(
+    req.params.id,
+    parsed.data,
+    judged === undefined ? undefined : { isCorrect: judged, ...feedback },
+  );
   if (!updated) {
     return fail(res, 404, 'Quiz session not found.');
   }
 
   if (updated.completed) {
-    if (updated.sourceType === 'vocabulary_task' || updated.sourceType === 'listening_task') {
+    if (
+      updated.sourceType === 'vocabulary_task'
+      || updated.sourceType === 'listening_task'
+      || updated.sourceType === 'expression_task'
+    ) {
       removeLearningTaskByQuizSessionId(updated.id);
     }
     upsertMistakesFromSession(updated);
@@ -1129,6 +1140,11 @@ vocabularyRouter.post('/quiz/:id/answer', async (req, res) => {
         isCorrect: item.isCorrect,
       })));
       return ok(res, { session: updated, listening });
+    }
+
+    if (updated.sourceType === 'expression_task') {
+      completeExpressionSession(updated);
+      return ok(res, { session: updated });
     }
 
     if (updated.sourceType === 'mistake_review') {
@@ -1194,7 +1210,7 @@ vocabularyRouter.post('/quiz/:id/appeal', async (req, res) => {
       hasImage: Boolean(question.imageUrl),
     }));
 
-    let updated = session;
+    let updated: QuizSession = session;
     if (verdict.acceptable) {
       // Learn this answer so auto-grading accepts it next time without an appeal.
       rememberAcceptedQuizAnswer(question, answer.response);

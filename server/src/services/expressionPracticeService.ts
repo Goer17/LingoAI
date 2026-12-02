@@ -1,7 +1,7 @@
 import { expressionRoundRepository } from '../db/expressionRounds.js';
 import { createExpressionQuestionsPrompt } from '../prompts/expressionQuestionsPrompt.js';
-import { createTranslationJudgePrompt } from '../prompts/expressionJudgePrompt.js';
-import { askWordChat, generateExpressionQuestions, judgeTranslation } from './openaiService.js';
+import { generateExpressionQuestions } from './openaiService.js';
+import { createQuizSession } from './quizService.js';
 import { getSettings } from './settingsService.js';
 import {
   getWritingTopicById,
@@ -16,7 +16,7 @@ import {
   recordTranslationMistake,
   removeLearningTaskByRoundId,
 } from './taskService.js';
-import { createExpressionChatPrompt } from '../prompts/expressionChatPrompt.js';
+
 import { createId } from '../utils/id.js';
 
 /** Rounds fed back to the model so it can avoid repeats and target weak spots. */
@@ -65,10 +65,6 @@ function historyFor(topicIds: string[]) {
     .listRecent(200)
     .filter((round) => round.completedAt && round.topicIds.some((id) => topicIds.includes(id)))
     .slice(0, HISTORY_ROUNDS);
-}
-
-export function getRound(id: string) {
-  return expressionRoundRepository.getById(id);
 }
 
 /**
@@ -120,145 +116,64 @@ export async function generateRound(options: {
   return round;
 }
 
-export async function judgeRoundAnswer(roundId: string, questionId: string, answer: string) {
-  const round = expressionRoundRepository.getById(roundId);
-  if (!round) {
-    return null;
-  }
-
-  const question = round.questions.find((item) => item.id === questionId);
-  if (!question) {
-    return null;
-  }
-
-  const trimmed = answer.trim();
-  if (!trimmed) {
-    throw new Error('Write a translation first.');
-  }
-
-  const verdict = await judgeTranslation(createTranslationJudgePrompt({
-    chinese: question.chinese,
-    reference: question.reference,
-    answer: trimmed,
-    noteTitle: round.topicTitles[0] ?? 'Notes',
-  }));
-
-  question.answer = trimmed;
-  question.isCorrect = verdict.isCorrect;
-  question.reason = verdict.reason;
-  question.corrected = verdict.corrected;
-  expressionRoundRepository.save(round);
-
-  if (!verdict.isCorrect) {
-    recordTranslationMistake({
-      chinese: question.chinese,
-      reference: question.reference,
-      learnerAnswer: trimmed,
-      corrected: verdict.corrected,
-      reason: verdict.reason,
-    });
-  }
-
-  return { round, question };
-}
-
-/**
- * Close the round and bump familiarity.
- *
- * 90% correct earns a point at low familiarity; once a note is above 8 the bar
- * is a perfect round. Passing 16 marks the note as known, so it stops being
- * picked for practice.
- */
-export function finishRound(roundId: string) {
-  const round = expressionRoundRepository.getById(roundId);
-  if (!round) {
-    return null;
-  }
-
-  if (round.completedAt) {
-    return round;
-  }
-
-  const total = round.questions.length;
-  const correct = round.questions.filter((question) => question.isCorrect === true).length;
-  const accuracy = total > 0 ? correct / total : 0;
-
-  round.completedAt = new Date().toISOString();
-  round.accuracy = accuracy;
-
-  const before = round.topicIds
-    .map((id) => getWritingTopicById(id))
-    .map((topic) => (topic ? normalizeTopic(topic) : null))
-    .filter((topic): topic is WritingTopic => Boolean(topic));
-
-  round.familiarityBefore = before.length
-    ? Math.min(...before.map((topic) => topic.familiarity))
-    : undefined;
-
-  let anyKnown = false;
-  for (const topic of before) {
-    const required = topic.familiarity > HARD_PASS_FROM ? 1 : EASY_PASS_RATIO;
-    const passed = accuracy + 1e-9 >= required;
-    const nextFamiliarity = passed ? topic.familiarity + 1 : topic.familiarity;
-    const nextKnown = nextFamiliarity > EXPRESSION_MAX_FAMILIARITY;
-    updateWritingTopicFamiliarity(topic.id, Math.min(nextFamiliarity, EXPRESSION_MAX_FAMILIARITY + 1), nextKnown);
-    anyKnown = anyKnown || nextKnown;
-  }
-
-  const after = round.topicIds
-    .map((id) => getWritingTopicById(id))
-    .map((topic) => (topic ? normalizeTopic(topic) : null))
-    .filter((topic): topic is WritingTopic => Boolean(topic));
-
-  round.familiarityAfter = after.length ? Math.min(...after.map((topic) => topic.familiarity)) : undefined;
-  round.knownAfter = anyKnown;
-
-  expressionRoundRepository.save(round);
-  removeLearningTaskByRoundId(round.id);
-  return round;
-}
-
-/** Tutor follow-up about one item, kept in page state by the client. */
-export async function askExpressionTutor(
-  roundId: string,
-  questionId: string,
-  message: string,
-  history: Array<{ role: 'user' | 'assistant'; content: string }>,
-) {
-  const round = expressionRoundRepository.getById(roundId);
-  if (!round) {
-    return null;
-  }
-
-  const question = round.questions.find((item) => item.id === questionId);
-  if (!question) {
-    return null;
-  }
-
-  const prompt = createExpressionChatPrompt({
-    chinese: question.chinese,
-    reference: question.reference,
-    learnerAnswer: question.answer,
-    corrected: question.corrected,
-    reason: question.reason,
-    noteTitle: round.topicTitles[0] ?? 'Notes',
-    history,
-    message,
-  });
-
-  return askWordChat(prompt, 'You are a concise, encouraging English tutor. Use short paragraphs and at most one bullet list.');
-}
-
-/**
- * Background job behind POST /api/expression/practice and the daily scheduler:
- * generate the round, attach it to the task and flip the task to ready.
- */
 export async function runPracticeTask(taskId: string, topicIds: string[], source: 'manual' | 'daily') {
   try {
     const round = await generateRound({ topicIds, source });
     attachRoundToTask(taskId, round.id, round.questions.length);
-    markLearningTaskReady(taskId, { questionCount: round.questions.length, quizSessionId: null });
+
+    // The practice runs through the same quiz session the rest of the app uses,
+    // so the card, judging, tutor chat and mistake handling are shared.
+    const session = createQuizSession(
+      round.questions.map((question) => ({
+        id: question.id,
+        type: 'translation' as const,
+        word: question.reference,
+        sentence: question.chinese,
+        answer: question.reference,
+      })),
+      'expression_task',
+    );
+    session.expressionTopicIds = round.topicIds;
+    // createQuizSession already persisted the session; add the topic ids.
+    const { quizRepository } = await import('../db/repositories.js');
+    quizRepository.save(session);
+
+    markLearningTaskReady(taskId, { questionCount: round.questions.length, quizSessionId: session.id });
   } catch (error) {
     markLearningTaskFailed(taskId, error instanceof Error ? error.message : 'Question generation failed.');
+  }
+}
+
+/**
+ * Finished expression session: bump familiarity for the drilled notes using the
+ * same rules as before (90% below 8, perfect above 8, >16 marks the note known).
+ */
+export function completeExpressionSession(session: {
+  expressionTopicIds?: string[];
+  answers: Array<{ isCorrect: boolean }>;
+}) {
+  const topicIds = session.expressionTopicIds ?? [];
+  if (topicIds.length === 0) {
+    return;
+  }
+
+  const total = session.answers.length;
+  const correct = session.answers.filter((answer) => answer.isCorrect).length;
+  const accuracy = total > 0 ? correct / total : 0;
+
+  for (const id of topicIds) {
+    const raw = getWritingTopicById(id);
+    if (!raw) {
+      continue;
+    }
+
+    const topic = normalizeTopic(raw);
+    const required = topic.familiarity > HARD_PASS_FROM ? 1 : EASY_PASS_RATIO;
+    if (accuracy + 1e-9 < required) {
+      continue;
+    }
+
+    const next = topic.familiarity + 1;
+    updateWritingTopicFamiliarity(id, Math.min(next, EXPRESSION_MAX_FAMILIARITY + 1), next > EXPRESSION_MAX_FAMILIARITY);
   }
 }

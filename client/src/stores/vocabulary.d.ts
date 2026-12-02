@@ -148,8 +148,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     } | null, QuizSession | {
         id: string;
         createdAt: string;
@@ -178,8 +181,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     } | null>;
     tasks: import("vue").Ref<{
         id: string;
@@ -390,8 +396,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     }>;
     fetchTasks: () => Promise<void>;
     createVocabularyTask: () => Promise<LearningTask>;
@@ -585,8 +594,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     } | null, QuizSession | {
         id: string;
         createdAt: string;
@@ -615,8 +627,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     } | null>;
     tasks: import("vue").Ref<{
         id: string;
@@ -827,8 +842,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     }>;
     fetchTasks: () => Promise<void>;
     createVocabularyTask: () => Promise<LearningTask>;
@@ -1022,8 +1040,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     } | null, QuizSession | {
         id: string;
         createdAt: string;
@@ -1052,8 +1073,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     } | null>;
     tasks: import("vue").Ref<{
         id: string;
@@ -1264,8 +1288,11 @@ export declare const useVocabularyStore: import("pinia").StoreDefinition<"vocabu
             questionId: string;
             response: string;
             isCorrect: boolean;
+            reason?: string | undefined;
+            corrected?: string | undefined;
         }[];
         completed: boolean;
+        expressionTopicIds?: string[] | undefined;
     }>;
     fetchTasks: () => Promise<void>;
     createVocabularyTask: () => Promise<LearningTask>;

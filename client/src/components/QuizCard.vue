@@ -130,6 +130,10 @@
     >
       Answer: <strong>{{ question.answer }}</strong>
     </p>
+    <div v-if="awaitingNext && question?.type === 'translation' && (judgePolished || judgeReason)" class="quiz-judge-note">
+      <p v-if="judgePolished" class="quiz-judge-line"><span>Polished</span>{{ judgePolished }}</p>
+      <p v-if="judgeReason" class="quiz-judge-line"><span>Why</span>{{ judgeReason }}</p>
+    </div>
     <p
       v-if="feedback"
       :class="feedbackIsCorrect ? 'success-text quiz-inline-feedback' : 'error-text quiz-inline-feedback'"
@@ -150,7 +154,7 @@ const model = defineModel<string>({ required: true });
 
 const props = defineProps<{
   question: QuizQuestion | null;
-  sourceType: 'vocabulary_task' | 'listening_task' | 'mistake_review';
+  sourceType: 'vocabulary_task' | 'listening_task' | 'mistake_review' | 'expression_task';
   submittedAnswer: string;
   feedback: string;
   feedbackIsCorrect: boolean;
@@ -159,6 +163,8 @@ const props = defineProps<{
   submitting: boolean;
   awaitingNext: boolean;
   regeneratingImage?: boolean;
+  judgeReason?: string;
+  judgePolished?: string;
   submittedListeningAnswers: string[];
 }>();
 

@@ -4250,6 +4250,34 @@ select:focus {
   font-size: 0.72rem;
 }
 
+.quiz-judge-note {
+  margin-top: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.quiz-judge-line {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  display: flex;
+  gap: 0.6rem;
+}
+
+.quiz-judge-line span {
+  flex: 0 0 4.5rem;
+  color: var(--muted);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding-top: 0.15rem;
+}
+
 /* Expression translation practice ------------------------------------- */
 
 .practice-page {

@@ -1,7 +1,5 @@
 import { getStoredAccessToken, http, unwrap } from './http';
 import type {
-  ExpressionQuestion,
-  ExpressionRound,
   LearningTask,
   ListeningEntry,
   ListeningGroup,
@@ -424,27 +422,7 @@ export const api = {
     return unwrap<LearningTask>(http.post('/expression/practice', topicId ? { topicId } : {}));
   },
   getExpressionTask(taskId: string) {
-    return unwrap<{ task: LearningTask; round: ExpressionRound | null }>(
-      http.get(`/expression/tasks/${taskId}`),
-    );
-  },
-  submitExpressionAnswer(roundId: string, questionId: string, answer: string) {
-    return unwrap<{ round: ExpressionRound; question: ExpressionQuestion }>(
-      http.post(`/expression/rounds/${roundId}/answer`, { questionId, answer }),
-    );
-  },
-  askExpressionTutor(
-    roundId: string,
-    questionId: string,
-    message: string,
-    history: Array<{ role: 'user' | 'assistant'; content: string }>,
-  ) {
-    return unwrap<{ reply: string }>(
-      http.post(`/expression/rounds/${roundId}/chat`, { questionId, message, history }),
-    );
-  },
-  finishExpressionRound(roundId: string) {
-    return unwrap<ExpressionRound>(http.post(`/expression/rounds/${roundId}/finish`));
+    return unwrap<LearningTask>(http.get(`/expression/tasks/${taskId}`));
   },
   listReadingCategories() {
     return unwrap<ReadingCategory[]>(http.get('/reading/categories'));

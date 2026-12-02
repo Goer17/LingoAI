@@ -3,7 +3,7 @@ import type { ChatMessage } from '../types/models.js';
 export interface QuizQuestionContext {
   word: string;
   sentence: string;
-  type: 'fill_blank' | 'listening';
+  type: 'fill_blank' | 'listening' | 'translation';
   answer: string;
   userResponse: string;
   isCorrect: boolean;
@@ -32,7 +32,11 @@ export function createQuizQuestionChatPrompt(
     'Do not add long preambles or repeated explanations.',
     `Target word/phrase: ${context.word}`,
     `Original sentence: ${context.sentence}`,
-    `Question type: ${context.type === 'fill_blank' ? 'Fill in the blank' : 'Listening comprehension'}`,
+    `Question type: ${
+      context.type === 'fill_blank'
+        ? 'Fill in the blank'
+        : (context.type === 'translation' ? 'Translation into English' : 'Listening comprehension')
+    }`,
     `Correct answer: ${context.answer}`,
     outcomeText,
     historyText ? `Recent conversation:\n${historyText}` : 'Recent conversation: none',

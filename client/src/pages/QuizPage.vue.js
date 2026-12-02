@@ -40,6 +40,8 @@ const noteDraft = ref('');
 const noteSaving = ref(false);
 const noteError = ref('');
 const regeneratingImage = ref(false);
+const judgeReason = ref('');
+const judgePolished = ref('');
 const audioVersions = reactive({});
 const tutorChatRef = ref(null);
 const quizCardRef = ref(null);
@@ -165,6 +167,8 @@ async function submit(payload) {
         submittedListeningAnswers.value = [];
         feedback.value = '';
         answer.value = '';
+        judgeReason.value = '';
+        judgePolished.value = '';
         return;
     }
     const question = currentQuestion.value;
@@ -188,6 +192,8 @@ async function submit(payload) {
         const nextHint = data.session.completed
             ? 'Press Enter again to finish.'
             : 'Press Enter again for next question.';
+        judgeReason.value = answerRecord?.reason ?? '';
+        judgePolished.value = answerRecord?.corrected ?? '';
         if (answerRecord?.isCorrect) {
             feedbackIsCorrect.value = true;
             feedback.value = nextHint;
@@ -468,6 +474,8 @@ else {
         submitting: (__VLS_ctx.submitting),
         awaitingNext: (__VLS_ctx.awaitingNext),
         regeneratingImage: (__VLS_ctx.regeneratingImage),
+        judgeReason: (__VLS_ctx.judgeReason),
+        judgePolished: (__VLS_ctx.judgePolished),
         sourceType: (__VLS_ctx.store.quizSession?.sourceType ?? 'vocabulary_task'),
     }));
     const __VLS_5 = __VLS_4({
@@ -486,6 +494,8 @@ else {
         submitting: (__VLS_ctx.submitting),
         awaitingNext: (__VLS_ctx.awaitingNext),
         regeneratingImage: (__VLS_ctx.regeneratingImage),
+        judgeReason: (__VLS_ctx.judgeReason),
+        judgePolished: (__VLS_ctx.judgePolished),
         sourceType: (__VLS_ctx.store.quizSession?.sourceType ?? 'vocabulary_task'),
     }, ...__VLS_functionalComponentArgsRest(__VLS_4));
     let __VLS_7;
@@ -734,6 +744,8 @@ const __VLS_self = (await import('vue')).defineComponent({
             noteSaving: noteSaving,
             noteError: noteError,
             regeneratingImage: regeneratingImage,
+            judgeReason: judgeReason,
+            judgePolished: judgePolished,
             tutorChatRef: tutorChatRef,
             quizCardRef: quizCardRef,
             total: total,

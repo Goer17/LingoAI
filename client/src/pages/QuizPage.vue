@@ -21,6 +21,8 @@
         :submitting="submitting"
         :awaiting-next="awaitingNext"
         :regenerating-image="regeneratingImage"
+        :judge-reason="judgeReason"
+        :judge-polished="judgePolished"
         :source-type="store.quizSession?.sourceType ?? 'vocabulary_task'"
         @submit="submit"
         @play-audio="playAudio"
@@ -138,6 +140,8 @@ const noteDraft = ref('');
 const noteSaving = ref(false);
 const noteError = ref('');
 const regeneratingImage = ref(false);
+const judgeReason = ref('');
+const judgePolished = ref('');
 const audioVersions = reactive<Record<string, number>>({});
 const tutorChatRef = ref<{ focusInput: () => void } | null>(null);
 const quizCardRef = ref<{ focusNextControl: () => void } | null>(null);
@@ -282,6 +286,8 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
     submittedListeningAnswers.value = [];
     feedback.value = '';
     answer.value = '';
+    judgeReason.value = '';
+    judgePolished.value = '';
     return;
   }
 
@@ -307,6 +313,9 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
     const nextHint = data.session.completed
       ? 'Press Enter again to finish.'
       : 'Press Enter again for next question.';
+
+    judgeReason.value = answerRecord?.reason ?? '';
+    judgePolished.value = answerRecord?.corrected ?? '';
 
     if (answerRecord?.isCorrect) {
       feedbackIsCorrect.value = true;

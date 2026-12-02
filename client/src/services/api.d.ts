@@ -1,4 +1,4 @@
-import type { ExpressionQuestion, ExpressionRound, LearningTask, ListeningEntry, ListeningGroup, MistakeEntry, QuizSession, ReadingArticle, ReadingArticleBundle, ReadingArticleSummary, ReadingCategory, ReadingChatMessage, ReadingMark, ReadingMarkKind, SearchResult, SettingsForm, TutorMessage, TutorSession, TutorSessionDetail, VocabularyEntry, WritingTopic } from '@/types/models';
+import type { LearningTask, ListeningEntry, ListeningGroup, MistakeEntry, QuizSession, ReadingArticle, ReadingArticleBundle, ReadingArticleSummary, ReadingCategory, ReadingChatMessage, ReadingMark, ReadingMarkKind, SearchResult, SettingsForm, TutorMessage, TutorSession, TutorSessionDetail, VocabularyEntry, WritingTopic } from '@/types/models';
 export declare const api: {
     login(token: string): Promise<{
         token: string;
@@ -156,21 +156,7 @@ export declare const api: {
         removed: boolean;
     }>;
     createExpressionPractice(topicId?: string): Promise<LearningTask>;
-    getExpressionTask(taskId: string): Promise<{
-        task: LearningTask;
-        round: ExpressionRound | null;
-    }>;
-    submitExpressionAnswer(roundId: string, questionId: string, answer: string): Promise<{
-        round: ExpressionRound;
-        question: ExpressionQuestion;
-    }>;
-    askExpressionTutor(roundId: string, questionId: string, message: string, history: Array<{
-        role: "user" | "assistant";
-        content: string;
-    }>): Promise<{
-        reply: string;
-    }>;
-    finishExpressionRound(roundId: string): Promise<ExpressionRound>;
+    getExpressionTask(taskId: string): Promise<LearningTask>;
     listReadingCategories(): Promise<ReadingCategory[]>;
     createReadingCategory(name: string): Promise<ReadingCategory>;
     deleteReadingCategory(id: string): Promise<{
