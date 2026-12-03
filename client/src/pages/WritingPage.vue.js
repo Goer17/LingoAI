@@ -135,7 +135,7 @@ async function commitRename() {
         error.value = err instanceof Error ? err.message : 'Failed to rename the title.';
     }
 }
-/** Build a translation round from the open note and jump into it. */
+/** Create the practice task and hand over to Tasks, like the other learnings. */
 async function handlePractice() {
     const topic = selected.value;
     if (!topic || practising.value) {
@@ -145,21 +145,8 @@ async function handlePractice() {
     practising.value = true;
     try {
         await persist();
-        let task = await api.createExpressionPractice(topic.id);
-        // Generation runs in the background: wait for the quiz session, then open
-        // the normal quiz page so practice looks exactly like any other quiz.
-        const startedAt = Date.now();
-        while (task.status === 'pending' && Date.now() - startedAt < 180000) {
-            await new Promise((resolve) => setTimeout(resolve, 2500));
-            task = await api.getExpressionTask(task.id);
-        }
-        if (task.status === 'ready' && !task.quizSessionId) {
-            task = await api.resumeExpressionTask(task.id);
-        }
-        if (task.status !== 'ready' || !task.quizSessionId) {
-            throw new Error(task.error || 'Question generation failed.');
-        }
-        await router.push(`/quiz/${task.quizSessionId}`);
+        await api.createExpressionPractice(topic.id);
+        await router.push('/tasks');
     }
     catch (err) {
         error.value = err instanceof Error ? err.message : 'Failed to start practice.';

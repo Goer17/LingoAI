@@ -44,11 +44,8 @@
                 <span class="task-status" :class="`status-${task.status}`">{{ formatStatusLabel(task.status) }}</span>
               </div>
               <p class="muted-text">Generated: {{ formatDate(task.createdAt) }}</p>
-              <p class="muted-text">{{ task.type === 'expression' ? `Objectives: ${task.questionCount || '-'}` : `Questions: ${task.questionCount || '-'}` }}</p>
+              <p class="muted-text">Questions: {{ task.questionCount || '-' }}</p>
               <p v-if="task.groupName" class="muted-text">Topic: {{ task.groupName }}</p>
-              <p v-if="task.type === 'expression' && task.scenario" class="muted-text">
-                Topic: {{ task.scenario.topicTitle }}
-              </p>
               <div v-if="task.status === 'pending'" class="task-progress">
                 <div class="task-progress-track" :class="{ 'is-indeterminate': progressPercent(task) === null }">
                   <span class="task-progress-fill" :style="progressWidthStyle(task)"></span>
