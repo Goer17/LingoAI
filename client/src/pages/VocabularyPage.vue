@@ -36,10 +36,10 @@
     <div class="learning-bar">
       <div>
         <p class="eyebrow">Practice</p>
-        <h2>Generate a Learning Session</h2>
+        <h2>Generate a Practice Session</h2>
       </div>
       <button class="button button-primary" type="button" :disabled="quizLoading" @click="startLearning">
-        {{ quizLoading ? 'Preparing...' : 'Learning' }}
+        {{ quizLoading ? 'Preparing...' : 'Practice' }}
       </button>
     </div>
   </section>

@@ -103,7 +103,7 @@
     <div class="learning-bar">
       <div>
         <p class="eyebrow">Practice</p>
-        <h2>Generate a Listening Session</h2>
+        <h2>Generate a Listening Practice</h2>
       </div>
       <div class="learning-bar-actions">
         <button
@@ -112,7 +112,7 @@
           :disabled="taskLoading"
           @click="startLearning"
         >
-          {{ taskLoading ? 'Preparing...' : 'Learning (All)' }}
+          {{ taskLoading ? 'Preparing...' : 'Practice (All)' }}
         </button>
         <button
           v-if="store.listeningItems.length > 0"
@@ -121,7 +121,7 @@
           :disabled="taskLoading"
           @click="startLearningInGroup"
         >
-          {{ taskLoading ? 'Preparing...' : `Learning (${activeGroup?.name ?? 'Group'})` }}
+          {{ taskLoading ? 'Preparing...' : `Practice (${activeGroup?.name ?? 'Group'})` }}
         </button>
       </div>
     </div>

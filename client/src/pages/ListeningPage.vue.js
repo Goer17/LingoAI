@@ -434,7 +434,7 @@ __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElement
     type: "button",
     disabled: (__VLS_ctx.taskLoading),
 });
-(__VLS_ctx.taskLoading ? 'Preparing...' : 'Learning (All)');
+(__VLS_ctx.taskLoading ? 'Preparing...' : 'Practice (All)');
 if (__VLS_ctx.store.listeningItems.length > 0) {
     __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElements.button)({
         ...{ onClick: (__VLS_ctx.startLearningInGroup) },
@@ -442,7 +442,7 @@ if (__VLS_ctx.store.listeningItems.length > 0) {
         type: "button",
         disabled: (__VLS_ctx.taskLoading),
     });
-    (__VLS_ctx.taskLoading ? 'Preparing...' : `Learning (${__VLS_ctx.activeGroup?.name ?? 'Group'})`);
+    (__VLS_ctx.taskLoading ? 'Preparing...' : `Practice (${__VLS_ctx.activeGroup?.name ?? 'Group'})`);
 }
 /** @type {__VLS_StyleScopedClasses['vocabulary-page']} */ ;
 /** @type {__VLS_StyleScopedClasses['card']} */ ;

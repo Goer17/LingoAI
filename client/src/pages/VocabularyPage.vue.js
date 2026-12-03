@@ -388,7 +388,7 @@ __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElement
     type: "button",
     disabled: (__VLS_ctx.quizLoading),
 });
-(__VLS_ctx.quizLoading ? 'Preparing...' : 'Learning');
+(__VLS_ctx.quizLoading ? 'Preparing...' : 'Practice');
 /** @type {__VLS_StyleScopedClasses['vocabulary-page']} */ ;
 /** @type {__VLS_StyleScopedClasses['success-text']} */ ;
 /** @type {__VLS_StyleScopedClasses['error-text']} */ ;
