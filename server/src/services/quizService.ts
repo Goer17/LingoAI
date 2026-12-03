@@ -38,7 +38,9 @@ export function getQuizSession(id: string) {
     ? 'mistake_review'
     : session.sourceType === 'listening_task'
       ? 'listening_task'
-      : 'vocabulary_task';
+      : session.sourceType === 'expression_task'
+        ? 'expression_task'
+        : 'vocabulary_task';
 
   return {
     ...session,
