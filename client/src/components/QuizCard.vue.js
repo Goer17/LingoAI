@@ -113,6 +113,17 @@ const submitDisabled = computed(() => {
     }
     return !model.value.trim();
 });
+const isTranslation = computed(() => props.question?.type === 'translation');
+/** Rough line count for the initial height; the textarea grows from there. */
+const translationRows = computed(() => {
+    const length = (model.value ?? '').length;
+    return Math.min(8, Math.max(1, Math.ceil(length / 70) + 1));
+});
+function resizeTranslationInput(event) {
+    const el = event.target;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+}
 const editableInput = ref(null);
 const readonlyInput = ref(null);
 const submitButton = ref(null);
@@ -145,6 +156,10 @@ watch(() => props.awaitingNext, async (value) => {
         return;
     }
     if (value) {
+        if (isTranslation.value) {
+            submitButton.value?.focus();
+            return;
+        }
         readonlyInput.value?.focus();
         return;
     }
@@ -409,7 +424,27 @@ if (__VLS_ctx.question) {
             }
         }
     }
-    if (!__VLS_ctx.showInlineListeningBlanks && !__VLS_ctx.awaitingNext) {
+    if (__VLS_ctx.isTranslation && !__VLS_ctx.awaitingNext) {
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.textarea)({
+            ...{ onInput: (__VLS_ctx.resizeTranslationInput) },
+            ...{ onKeydown: (__VLS_ctx.handleSubmit) },
+            ref: "editableInput",
+            value: (__VLS_ctx.model),
+            ...{ class: "quiz-translation-input" },
+            rows: (__VLS_ctx.translationRows),
+            placeholder: "Translate the sentence, then press Enter (Shift+Enter for a new line)",
+        });
+        /** @type {typeof __VLS_ctx.editableInput} */ ;
+    }
+    else if (__VLS_ctx.isTranslation && __VLS_ctx.awaitingNext) {
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
+            ref: "readonlyInput",
+            ...{ class: "quiz-translation-echo" },
+        });
+        /** @type {typeof __VLS_ctx.readonlyInput} */ ;
+        (__VLS_ctx.submittedAnswer);
+    }
+    if (!__VLS_ctx.isTranslation && !__VLS_ctx.showInlineListeningBlanks && !__VLS_ctx.awaitingNext) {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.input)({
             ref: "editableInput",
             value: (__VLS_ctx.model),
@@ -418,7 +453,7 @@ if (__VLS_ctx.question) {
         });
         /** @type {typeof __VLS_ctx.editableInput} */ ;
     }
-    if (!__VLS_ctx.showInlineListeningBlanks && __VLS_ctx.awaitingNext) {
+    if (!__VLS_ctx.isTranslation && !__VLS_ctx.showInlineListeningBlanks && __VLS_ctx.awaitingNext) {
         __VLS_asFunctionalElement(__VLS_intrinsicElements.input)({
             ref: "readonlyInput",
             value: (__VLS_ctx.submittedAnswer),
@@ -524,6 +559,8 @@ if (__VLS_ctx.question) {
 /** @type {__VLS_StyleScopedClasses['inline-blank-correct-success']} */ ;
 /** @type {__VLS_StyleScopedClasses['inline-blank-correct']} */ ;
 /** @type {__VLS_StyleScopedClasses['inline-blank-correct-success']} */ ;
+/** @type {__VLS_StyleScopedClasses['quiz-translation-input']} */ ;
+/** @type {__VLS_StyleScopedClasses['quiz-translation-echo']} */ ;
 /** @type {__VLS_StyleScopedClasses['button']} */ ;
 /** @type {__VLS_StyleScopedClasses['button-primary']} */ ;
 /** @type {__VLS_StyleScopedClasses['quiz-answer-reveal']} */ ;
@@ -552,6 +589,9 @@ const __VLS_self = (await import('vue')).defineComponent({
             listeningSegments: listeningSegments,
             submitLabel: submitLabel,
             submitDisabled: submitDisabled,
+            isTranslation: isTranslation,
+            translationRows: translationRows,
+            resizeTranslationInput: resizeTranslationInput,
             editableInput: editableInput,
             readonlyInput: readonlyInput,
             submitButton: submitButton,

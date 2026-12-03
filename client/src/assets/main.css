@@ -3969,6 +3969,34 @@ select:focus {
   background: #fff;
 }
 
+/* Translation answer box: grows with the sentence ---------------------- */
+
+.quiz-translation-input {
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  min-height: 3.2rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  font-family: inherit;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.quiz-translation-echo {
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* Inline rich editor ---------------------------------------------------- */
 
 .rich-editor {

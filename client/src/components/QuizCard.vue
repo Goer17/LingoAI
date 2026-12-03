@@ -105,15 +105,32 @@
           </span>
         </template>
       </div>
+      <textarea
+        v-if="isTranslation && !awaitingNext"
+        ref="editableInput"
+        v-model="model"
+        class="quiz-translation-input"
+        :rows="translationRows"
+        placeholder="Translate the sentence, then press Enter (Shift+Enter for a new line)"
+        @input="resizeTranslationInput"
+        @keydown.enter.exact.prevent="handleSubmit"
+      />
+      <div
+        v-else-if="isTranslation && awaitingNext"
+        ref="readonlyInput"
+        class="quiz-translation-echo"
+      >
+        {{ submittedAnswer }}
+      </div>
       <input
-        v-if="!showInlineListeningBlanks && !awaitingNext"
+        v-if="!isTranslation && !showInlineListeningBlanks && !awaitingNext"
         ref="editableInput"
         v-model="model"
         type="text"
         placeholder="Type your answer and press Enter"
       />
       <input
-        v-if="!showInlineListeningBlanks && awaitingNext"
+        v-if="!isTranslation && !showInlineListeningBlanks && awaitingNext"
         ref="readonlyInput"
         :value="submittedAnswer"
         type="text"
@@ -319,8 +336,21 @@ const submitDisabled = computed(() => {
   return !model.value.trim();
 });
 
-const editableInput = ref<HTMLInputElement | null>(null);
-const readonlyInput = ref<HTMLInputElement | null>(null);
+const isTranslation = computed(() => props.question?.type === 'translation');
+/** Rough line count for the initial height; the textarea grows from there. */
+const translationRows = computed(() => {
+  const length = (model.value ?? '').length;
+  return Math.min(8, Math.max(1, Math.ceil(length / 70) + 1));
+});
+
+function resizeTranslationInput(event: Event) {
+  const el = event.target as HTMLTextAreaElement;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+}
+
+const editableInput = ref<HTMLTextAreaElement | HTMLInputElement | null>(null);
+const readonlyInput = ref<HTMLElement | null>(null);
 const submitButton = ref<HTMLButtonElement | null>(null);
 
 /**
@@ -357,6 +387,10 @@ watch(
     }
 
     if (value) {
+      if (isTranslation.value) {
+        submitButton.value?.focus();
+        return;
+      }
       readonlyInput.value?.focus();
       return;
     }
