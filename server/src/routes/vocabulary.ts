@@ -1269,7 +1269,7 @@ const quizQuestionChatSchema = z.object({
   })),
   word: z.string().min(1),
   sentence: z.string().min(1),
-  type: z.enum(['fill_blank', 'listening']),
+  type: z.enum(['fill_blank', 'listening', 'translation']),
   answer: z.string().min(1),
   userResponse: z.string(),
   isCorrect: z.boolean(),
