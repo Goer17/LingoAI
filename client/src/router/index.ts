@@ -10,6 +10,7 @@ import TutorPage from '@/pages/TutorPage.vue';
 import ListeningPage from '@/pages/ListeningPage.vue';
 import ReadingPage from '@/pages/ReadingPage.vue';
 import WritingPage from '@/pages/WritingPage.vue';
+import ExpressionPracticeRedirect from '@/pages/ExpressionPracticeRedirect.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -46,6 +47,12 @@ const router = createRouter({
           path: 'writing',
           name: 'writing',
           component: WritingPage,
+        },
+        {
+          // Practice lives in /quiz now; this keeps old links working.
+          path: 'expression-practice/:taskId',
+          name: 'expression-practice',
+          component: ExpressionPracticeRedirect,
         },
         {
           path: 'setting',
