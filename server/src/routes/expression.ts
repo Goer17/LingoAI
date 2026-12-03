@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { fail, ok } from '../utils/http.js';
-import { pickPracticeTopic, runPracticeTask } from '../services/expressionPracticeService.js';
+import { ensurePracticeSession, pickPracticeTopic, runPracticeTask } from '../services/expressionPracticeService.js';
 import { createLearningTask, getLearningTask } from '../services/taskService.js';
 import { getWritingTopicById } from '../services/writingService.js';
 import type { WritingTopicKind } from '../types/models.js';
@@ -52,6 +52,16 @@ expressionRouter.post('/practice', (req, res) => {
 expressionRouter.get('/tasks/:taskId', (req, res) => {
   const task = getLearningTask(req.params.taskId);
   if (!task || task.type !== 'expression') {
+    return fail(res, 404, 'Practice task not found.');
+  }
+
+  return ok(res, task);
+});
+
+/** Attach a quiz session to a practice task created by an older version. */
+expressionRouter.post('/tasks/:taskId/resume', async (req, res) => {
+  const task = await ensurePracticeSession(req.params.taskId);
+  if (!task) {
     return fail(res, 404, 'Practice task not found.');
   }
 

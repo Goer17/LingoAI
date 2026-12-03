@@ -38,6 +38,19 @@ async function poll() {
   try {
     const task = await api.getExpressionTask(taskId);
 
+    if (task.status === 'ready' && !task.quizSessionId) {
+      // Task created before practice moved into the quiz page: attach a session.
+      const resumed = await api.resumeExpressionTask(taskId);
+      if (resumed.quizSessionId) {
+        done.value = true;
+        await router.replace(`/quiz/${resumed.quizSessionId}`);
+        return;
+      }
+
+      error.value = 'This practice has no questions any more. Start a new one from the notes page.';
+      return;
+    }
+
     if (task.status === 'ready' && task.quizSessionId) {
       done.value = true;
       await router.replace(`/quiz/${task.quizSessionId}`);

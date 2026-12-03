@@ -153,6 +153,9 @@ async function handlePractice() {
             await new Promise((resolve) => setTimeout(resolve, 2500));
             task = await api.getExpressionTask(task.id);
         }
+        if (task.status === 'ready' && !task.quizSessionId) {
+            task = await api.resumeExpressionTask(task.id);
+        }
         if (task.status !== 'ready' || !task.quizSessionId) {
             throw new Error(task.error || 'Question generation failed.');
         }

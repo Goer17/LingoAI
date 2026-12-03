@@ -328,6 +328,9 @@ export const api = {
     getExpressionTask(taskId) {
         return unwrap(http.get(`/expression/tasks/${taskId}`));
     },
+    resumeExpressionTask(taskId) {
+        return unwrap(http.post(`/expression/tasks/${taskId}/resume`));
+    },
     listReadingCategories() {
         return unwrap(http.get('/reading/categories'));
     },

@@ -424,6 +424,9 @@ export const api = {
   getExpressionTask(taskId: string) {
     return unwrap<LearningTask>(http.get(`/expression/tasks/${taskId}`));
   },
+  resumeExpressionTask(taskId: string) {
+    return unwrap<LearningTask>(http.post(`/expression/tasks/${taskId}/resume`));
+  },
   listReadingCategories() {
     return unwrap<ReadingCategory[]>(http.get('/reading/categories'));
   },

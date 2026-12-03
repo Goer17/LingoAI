@@ -116,6 +116,48 @@ export async function generateRound(options: {
   return round;
 }
 
+/**
+ * Older practice tasks stored a round but no quiz session (the UI used to render
+ * the round directly). Rebuild the session on demand so those tasks stay usable.
+ */
+export async function ensurePracticeSession(taskId: string) {
+  const { getLearningTask, attachRoundToTask, markLearningTaskReady } = await import('./taskService.js');
+  const task = getLearningTask(taskId);
+  if (!task || task.type !== 'expression') {
+    return null;
+  }
+
+  if (task.quizSessionId) {
+    return task;
+  }
+
+  const roundId = task.roundId;
+  const round = roundId ? expressionRoundRepository.getById(roundId) : null;
+  if (!round) {
+    return task;
+  }
+
+  const session = createQuizSession(
+    round.questions.map((question) => ({
+      id: question.id,
+      type: 'translation' as const,
+      word: question.reference,
+      sentence: question.chinese,
+      answer: question.reference,
+    })),
+    'expression_task',
+  );
+  session.expressionTopicIds = round.topicIds;
+  const { quizRepository } = await import('../db/repositories.js');
+  quizRepository.save(session);
+
+  attachRoundToTask(taskId, round.id, round.questions.length);
+  return markLearningTaskReady(taskId, {
+    questionCount: round.questions.length,
+    quizSessionId: session.id,
+  });
+}
+
 export async function runPracticeTask(taskId: string, topicIds: string[], source: 'manual' | 'daily') {
   try {
     const round = await generateRound({ topicIds, source });

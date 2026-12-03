@@ -157,6 +157,7 @@ export declare const api: {
     }>;
     createExpressionPractice(topicId?: string): Promise<LearningTask>;
     getExpressionTask(taskId: string): Promise<LearningTask>;
+    resumeExpressionTask(taskId: string): Promise<LearningTask>;
     listReadingCategories(): Promise<ReadingCategory[]>;
     createReadingCategory(name: string): Promise<ReadingCategory>;
     deleteReadingCategory(id: string): Promise<{
