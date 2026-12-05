@@ -263,7 +263,7 @@
       <button
         class="button button-primary"
         type="button"
-        :disabled="settings.saving"
+        :disabled="settings.saving || !settings.loaded"
         @click="save"
       >
         {{ settings.saving ? 'Saving...' : 'Save Settings' }}

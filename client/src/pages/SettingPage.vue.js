@@ -725,7 +725,7 @@ __VLS_asFunctionalElement(__VLS_intrinsicElements.button, __VLS_intrinsicElement
     ...{ onClick: (__VLS_ctx.save) },
     ...{ class: "button button-primary" },
     type: "button",
-    disabled: (__VLS_ctx.settings.saving),
+    disabled: (__VLS_ctx.settings.saving || !__VLS_ctx.settings.loaded),
 });
 (__VLS_ctx.settings.saving ? 'Saving...' : 'Save Settings');
 if (__VLS_ctx.editing && __VLS_ctx.editingDraft) {

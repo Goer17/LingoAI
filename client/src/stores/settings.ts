@@ -45,6 +45,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const form = reactive<SettingsForm>(emptyForm());
   const loading = ref(false);
   const saving = ref(false);
+  /** True once the server payload has been applied to the form. */
+  const loaded = ref(false);
 
   function applyData(data: SettingsForm) {
     form.models = {
@@ -58,6 +60,7 @@ export const useSettingsStore = defineStore('settings', () => {
     form.quizFeedbackSound = data.quizFeedbackSound ?? true;
     form.expressionMaxQuestions = data.expressionMaxQuestions ?? 20;
     form.updatedAt = data.updatedAt;
+    loaded.value = true;
   }
 
   async function fetchSettings() {
@@ -71,6 +74,12 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function saveSettings() {
+    // Never write defaults: a form that has not loaded yet would reset every
+    // setting to its hard-coded initial value.
+    if (!loaded.value) {
+      await fetchSettings();
+    }
+
     saving.value = true;
     try {
       const data = await api.saveSettings({
@@ -91,6 +100,7 @@ export const useSettingsStore = defineStore('settings', () => {
     form,
     loading,
     saving,
+    loaded,
     fetchSettings,
     saveSettings,
   };

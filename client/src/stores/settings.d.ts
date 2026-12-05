@@ -44,9 +44,10 @@ export declare const useSettingsStore: import("pinia").StoreDefinition<"settings
     };
     loading: import("vue").Ref<boolean, boolean>;
     saving: import("vue").Ref<boolean, boolean>;
+    loaded: import("vue").Ref<boolean, boolean>;
     fetchSettings: () => Promise<void>;
     saveSettings: () => Promise<void>;
-}, "loading" | "form" | "saving">, Pick<{
+}, "form" | "loading" | "saving" | "loaded">, Pick<{
     form: {
         models: {
             language: {
@@ -92,6 +93,7 @@ export declare const useSettingsStore: import("pinia").StoreDefinition<"settings
     };
     loading: import("vue").Ref<boolean, boolean>;
     saving: import("vue").Ref<boolean, boolean>;
+    loaded: import("vue").Ref<boolean, boolean>;
     fetchSettings: () => Promise<void>;
     saveSettings: () => Promise<void>;
 }, never>, Pick<{
@@ -140,6 +142,7 @@ export declare const useSettingsStore: import("pinia").StoreDefinition<"settings
     };
     loading: import("vue").Ref<boolean, boolean>;
     saving: import("vue").Ref<boolean, boolean>;
+    loaded: import("vue").Ref<boolean, boolean>;
     fetchSettings: () => Promise<void>;
     saveSettings: () => Promise<void>;
 }, "fetchSettings" | "saveSettings">>;
