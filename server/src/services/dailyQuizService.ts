@@ -4,7 +4,7 @@ import { getSettings } from './settingsService.js';
 import { createLearningTask, listLearningTasks } from './taskService.js';
 import { processListeningTask, processVocabularyTask } from '../routes/vocabulary.js';
 import { pickPracticeTopic, runPracticeTask } from './expressionPracticeService.js';
-import type { WritingTopic } from '../types/models.js';
+import type { LearningTask, WritingTopic } from '../types/models.js';
 import type { ListeningGroup } from '../types/models.js';
 
 /**
@@ -49,10 +49,36 @@ function previousDayLocal(dateString: string): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function hasUnfinishedDaily(date: string): boolean {
-  // Completed daily tasks are removed from learning_tasks when the quiz is
-  // finished, so any remaining pending/ready task means yesterday was not done.
-  return listLearningTasks().some((task) => task.dailyDate === date && task.status !== 'failed');
+/**
+ * Slots for one daily run. Each slot is generated only when the previous day's
+ * task of that slot is gone (completed tasks are deleted, so a leftover task
+ * means it is still waiting to be done).
+ */
+export interface DailySlotPlan {
+  vocabulary: boolean;
+  listeningDefault: boolean;
+  listeningLowest: boolean;
+  expression: boolean;
+}
+
+/** Which of yesterday's daily tasks are still waiting. */
+export function planDailySlots(previousTasks: LearningTask[]): DailySlotPlan {
+  const unfinished = previousTasks.filter((task) => task.status !== 'failed');
+
+  const vocabularyDone = !unfinished.some((task) => task.type === 'vocabulary');
+  const expressionDone = !unfinished.some((task) => task.type === 'expression');
+
+  const listening = unfinished.filter((task) => task.type === 'listening');
+  // Two listening slots per day: the fixed Default topic and the weakest topic.
+  const defaultTopicId = listListeningGroups().find((group) => group.name === DEFAULT_GROUP_NAME)?.id;
+  const defaultUnfinished = listening.some((task) => task.groupId === defaultTopicId);
+
+  return {
+    vocabulary: vocabularyDone,
+    listeningDefault: !defaultUnfinished,
+    listeningLowest: listening.length < 2,
+    expression: expressionDone,
+  };
 }
 
 function todayLocal(): string {
@@ -80,15 +106,15 @@ function checkDue(): void {
   }
 
   const previous = previousDayLocal(today);
-  if (hasUnfinishedDaily(previous)) {
-    metaRepository.set(LAST_RUN_KEY, today);
-    console.log(`[daily-quiz] skipping ${today}: daily tasks from ${previous} are still unfinished`);
-    return;
-  }
+  const unfinished = listLearningTasks().filter((task) => task.dailyDate === previous);
+  const plan = planDailySlots(unfinished);
 
   metaRepository.set(LAST_RUN_KEY, today);
-  console.log(`[daily-quiz] ${now.toISOString()} starting daily quiz generation`);
-  runDailyQuizzes(today);
+  console.log(
+    `[daily-quiz] ${now.toISOString()} starting daily quiz generation `
+    + `(slots: ${Object.entries(plan).filter(([, open]) => open).map(([slot]) => slot).join(', ') || 'none'})`,
+  );
+  runDailyQuizzes(today, plan);
 }
 
 /** Active (not yet known) sentences in a topic. */
@@ -166,20 +192,31 @@ function launchExpressionRound(dailyDate: string): void {
   void runPracticeTask(task.id, picks.map((topic) => topic.id), 'daily');
 }
 
-function runDailyQuizzes(dailyDate: string): void {
+function runDailyQuizzes(dailyDate: string, plan: DailySlotPlan = {
+  vocabulary: true,
+  listeningDefault: true,
+  listeningLowest: true,
+  expression: true,
+}): void {
   const limits = settingsQuestionLimits();
 
-  // 1. Vocabulary: exactly one quiz task.
-  try {
-    const task = createLearningTask('vocabulary', { dailyDate });
-    void processVocabularyTask(task.id, limits.vocabulary);
-  } catch (error) {
-    console.error('[daily-quiz] vocabulary task failed to launch:', error instanceof Error ? error.message : error);
+  // 1. Vocabulary: skip while yesterday's quiz is still waiting to be done.
+  if (plan.vocabulary) {
+    try {
+      const task = createLearningTask('vocabulary', { dailyDate });
+      void processVocabularyTask(task.id, limits.vocabulary);
+    } catch (error) {
+      console.error('[daily-quiz] vocabulary task failed to launch:', error instanceof Error ? error.message : error);
+    }
+  } else {
+    console.log('[daily-quiz] vocabulary: yesterday\'s quiz is still open, keeping it');
   }
 
   // 2. Listening: always start with the fixed Default topic.
   const defaultGroup = listListeningGroups().find((group) => group.name === DEFAULT_GROUP_NAME) ?? null;
-  if (defaultGroup) {
+  if (!plan.listeningDefault) {
+    console.log('[daily-quiz] listening (Default): yesterday\'s quiz is still open, keeping it');
+  } else if (defaultGroup) {
     launchListeningQuiz(dailyDate, defaultGroup);
   } else {
     console.log('[daily-quiz] no Default listening topic found, using whole pool');
@@ -187,19 +224,27 @@ function runDailyQuizzes(dailyDate: string): void {
   }
 
   // 3. Listening: the topic with the lowest average familiarity, excluding Default.
-  const excludeGroupIds = new Set<string>(defaultGroup ? [defaultGroup.id] : []);
-  const lowestGroup = pickLowestFamiliarityGroup(excludeGroupIds);
-  if (lowestGroup) {
-    launchListeningQuiz(dailyDate, lowestGroup);
+  if (!plan.listeningLowest) {
+    console.log('[daily-quiz] listening (weakest topic): both of yesterday\'s quizzes still open');
   } else {
-    console.log('[daily-quiz] no other listening topic with active sentences, second quiz skipped');
+    const excludeGroupIds = new Set<string>(defaultGroup ? [defaultGroup.id] : []);
+    const lowestGroup = pickLowestFamiliarityGroup(excludeGroupIds);
+    if (lowestGroup) {
+      launchListeningQuiz(dailyDate, lowestGroup);
+    } else {
+      console.log('[daily-quiz] no other listening topic with active sentences, second quiz skipped');
+    }
   }
 
   // 4. Expression: one translation round from the weakest grammar + topic notes.
-  try {
-    launchExpressionRound(dailyDate);
-  } catch (error) {
-    console.error('[daily-quiz] expression task failed to launch:', error instanceof Error ? error.message : error);
+  if (plan.expression) {
+    try {
+      launchExpressionRound(dailyDate);
+    } catch (error) {
+      console.error('[daily-quiz] expression task failed to launch:', error instanceof Error ? error.message : error);
+    }
+  } else {
+    console.log('[daily-quiz] expression: yesterday\'s round is still open, keeping it');
   }
 }
 
