@@ -1,4 +1,4 @@
-import { mistakeRepository, taskRepository } from '../db/repositories.js';
+import { mistakeRepository, quizRepository, taskRepository } from '../db/repositories.js';
 import { clearTaskProgress } from './taskProgressService.js';
 import { ensureListeningMaskedSentence } from './fillBlankService.js';
 import type { LearningTask, MistakeEntry, QuizSession } from '../types/models.js';
@@ -280,6 +280,36 @@ export function recordTranslationMistake(input: {
   };
   mistakeRepository.save(entry);
   return entry.id;
+}
+
+/**
+ * After a listening sentence is edited, any generated-but-unfinished listening
+ * task still carries the old wording. Those tasks are disposable snapshots, so
+ * drop them instead of letting the user practise stale text.
+ */
+export function dropListeningTasksWithSentence(sentence: string) {
+  const target = sentence.trim().replace(/\s+/g, ' ');
+  let dropped = 0;
+
+  for (const task of taskRepository.list()) {
+    if (task.type !== 'listening' || !task.quizSessionId) {
+      continue;
+    }
+
+    const session = quizRepository.getById(task.quizSessionId);
+    const stale = session?.questions.some(
+      (question) => question.type === 'listening' && question.sentence.trim().replace(/\s+/g, ' ') === target,
+    );
+    if (!stale) {
+      continue;
+    }
+
+    taskRepository.remove(task.id);
+    clearTaskProgress(task.id);
+    dropped += 1;
+  }
+
+  return dropped;
 }
 
 /** Drop the practice task once its round is finished. */

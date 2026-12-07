@@ -8,6 +8,7 @@ import type { ChatMessage, ListeningEntry, ListeningGroup, QuizDraftQuestion } f
 import { createId } from '../utils/id.js';
 import { pickByFamiliarity } from '../utils/quizSelection.js';
 import { deleteAudioFile } from './audioService.js';
+import { dropListeningTasksWithSentence } from './taskService.js';
 
 const DEFAULT_GROUP_NAME = 'Default';
 
@@ -299,6 +300,9 @@ export function updateListeningSentenceText(id: string, sentence: string) {
   };
   listeningRepository.save(updated);
   deleteAudioFile(current.audioFile);
+  // Unfinished listening tasks still hold the old wording; drop them so the
+  // next practice is generated from the edited sentence.
+  dropListeningTasksWithSentence(current.sentence);
   return updated;
 }
 
