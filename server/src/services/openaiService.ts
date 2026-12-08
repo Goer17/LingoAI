@@ -142,12 +142,25 @@ function modelChainError(label: 'language' | 'audio' | 'image', count: number, l
   return new Error(`All ${count} configured ${noun} failed. Last error: ${detail}`);
 }
 
-async function requestJson<T>(prompt: string, parser: z.ZodSchema<T>): Promise<T> {
+async function requestJson<T>(
+  prompt: string,
+  parser: z.ZodSchema<T>,
+  imageDataUrl?: string,
+): Promise<T> {
   const clients = getLanguageClients();
   let lastError: unknown;
 
   for (const { client, model, extraBody } of clients) {
     try {
+      // With an image the user turn becomes a multimodal content array so the
+      // model can look at the illustration it is being asked to judge against.
+      const userContent = imageDataUrl
+        ? [
+            { type: 'text' as const, text: prompt },
+            { type: 'image_url' as const, image_url: { url: imageDataUrl } },
+          ]
+        : prompt;
+
       const response = await client.chat.completions.create({
         model,
         temperature: 0.3,
@@ -159,7 +172,7 @@ async function requestJson<T>(prompt: string, parser: z.ZodSchema<T>): Promise<T
           },
           {
             role: 'user',
-            content: prompt,
+            content: userContent,
           },
         ],
         ...extraBody,
@@ -306,8 +319,11 @@ export async function matchSentenceCandidates(prompt: string): Promise<{ matched
   return requestJson(prompt, sentenceMatchSchema);
 }
 
-export async function judgeQuizAppeal(prompt: string): Promise<{ acceptable: boolean; reason: string }> {
-  return requestJson(prompt, quizAppealSchema);
+export async function judgeQuizAppeal(
+  prompt: string,
+  imageDataUrl?: string,
+): Promise<{ acceptable: boolean; reason: string }> {
+  return requestJson(prompt, quizAppealSchema, imageDataUrl);
 }
 
 const expressionQuestionsSchema = z.object({

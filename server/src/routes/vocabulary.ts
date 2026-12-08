@@ -15,7 +15,7 @@ import { askWordChat, generateExampleFillBlank, generateQuiz, generateQuizStream
 import { ensureFillBlankMaskedSentence, ensureListeningMaskedSentence } from '../services/fillBlankService.js';
 import { addListeningSentence, appendListeningChatHistory, applyListeningQuizResults, clearListeningChatHistory, createListeningGroup, createListeningQuizDraft, deleteListeningGroup, getListeningEntryById, getListeningGroupById, listListeningEntries, listListeningGroups, pickListeningEntries, pickListeningEntriesByGroup, removeListeningSentence, rewardListeningFamiliarity, setListeningAudioFile, updateListeningNote, updateListeningSentenceText } from '../services/listeningService.js';
 import { addWord, applyQuizResults, appendChatHistory, clearChatHistory, getWordById, listVocabulary, removeWord, rewardVocabularyFamiliarity, setWordAudioFile, updateWordNote } from '../services/vocabularyService.js';
-import { checkSentenceImage, formatMeaningText, getOrCreateSentenceImage } from '../services/imageService.js';
+import { checkSentenceImage, formatMeaningText, getImageDataUrl, getOrCreateSentenceImage } from '../services/imageService.js';
 import { resolvePronunciation } from '../services/commonPronunciationService.js';
 import { enqueueAutoImageGeneration } from '../services/autoImageService.js';
 import { getSettings } from '../services/settingsService.js';
@@ -1200,15 +1200,19 @@ vocabularyRouter.post('/quiz/:id/appeal', async (req, res) => {
   }
 
   try {
-    const verdict = await judgeQuizAppeal(createQuizAppealPrompt({
-      word: question.word,
-      sentence: question.sentence,
-      type: question.type,
-      answer: question.answer,
-      answerVariants: question.answerVariants,
-      userResponse: answer.response,
-      hasImage: Boolean(question.imageUrl),
-    }));
+    const verdict = await judgeQuizAppeal(
+      createQuizAppealPrompt({
+        word: question.word,
+        sentence: question.sentence,
+        type: question.type,
+        answer: question.answer,
+        answerVariants: question.answerVariants,
+        userResponse: answer.response,
+        hasImage: Boolean(question.imageUrl),
+      }),
+      // Send the illustration itself so the re-judge can weigh it.
+      getImageDataUrl(question.imageUrl),
+    );
 
     let updated: QuizSession = session;
     if (verdict.acceptable) {

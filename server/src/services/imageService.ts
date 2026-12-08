@@ -223,6 +223,30 @@ function extractSceneFromReply(reply: string): string | undefined {
   return scene.length > 0 ? scene : undefined;
 }
 
+/**
+ * Turn a generated image URL (the `/api/media/...` path stored on a question)
+ * into an inline data URL so the language model can actually look at it.
+ */
+export function getImageDataUrl(imageUrl?: string): string | undefined {
+  if (!imageUrl) {
+    return undefined;
+  }
+
+  const fileName = decodeURIComponent(imageUrl.split('/').pop() ?? '');
+  if (!fileName) {
+    return undefined;
+  }
+
+  const absolutePath = path.join(env.imageDirectory, path.basename(fileName));
+  if (!fs.existsSync(absolutePath)) {
+    return undefined;
+  }
+
+  const buffer = fs.readFileSync(absolutePath);
+  const isJpeg = buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  return `data:image/${isJpeg ? 'jpeg' : 'png'};base64,${buffer.toString('base64')}`;
+}
+
 function writeImageFile(base64: string): string {
   fs.mkdirSync(env.imageDirectory, { recursive: true });
   const buf = Buffer.from(base64, 'base64');
