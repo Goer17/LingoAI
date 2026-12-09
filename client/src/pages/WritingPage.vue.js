@@ -288,9 +288,16 @@ else {
             type: "button",
         });
         __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
+            ...{ class: "expression-title-line" },
+        });
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
             ...{ class: "expression-title-text" },
         });
         (item.title);
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
+            ...{ class: "expression-familiarity" },
+        });
+        (item.known ? 'known' : (item.familiarity ?? 0));
         __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
             ...{ class: "expression-title-preview" },
         });
@@ -324,8 +331,16 @@ if (__VLS_ctx.selected) {
         /** @type {typeof __VLS_ctx.titleInputRef} */ ;
     }
     else {
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
+            ...{ class: "expression-title-row" },
+        });
         __VLS_asFunctionalElement(__VLS_intrinsicElements.h3, __VLS_intrinsicElements.h3)({});
         (__VLS_ctx.selected.title);
+        __VLS_asFunctionalElement(__VLS_intrinsicElements.span, __VLS_intrinsicElements.span)({
+            ...{ class: "expression-familiarity" },
+            title: (`Practice level ${__VLS_ctx.selected.familiarity ?? 0} of 16`),
+        });
+        (__VLS_ctx.selected.known ? 'known' : `${__VLS_ctx.selected.familiarity ?? 0}/16`);
     }
     __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
         ...{ class: "expression-actions" },
@@ -404,13 +419,17 @@ else {
 /** @type {__VLS_StyleScopedClasses['empty-copy']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-titles']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-title']} */ ;
+/** @type {__VLS_StyleScopedClasses['expression-title-line']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-title-text']} */ ;
+/** @type {__VLS_StyleScopedClasses['expression-familiarity']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-title-preview']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-note']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-note-head']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-heading']} */ ;
 /** @type {__VLS_StyleScopedClasses['eyebrow']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-title-input']} */ ;
+/** @type {__VLS_StyleScopedClasses['expression-title-row']} */ ;
+/** @type {__VLS_StyleScopedClasses['expression-familiarity']} */ ;
 /** @type {__VLS_StyleScopedClasses['expression-actions']} */ ;
 /** @type {__VLS_StyleScopedClasses['button']} */ ;
 /** @type {__VLS_StyleScopedClasses['button-secondary']} */ ;

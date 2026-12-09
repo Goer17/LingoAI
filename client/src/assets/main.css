@@ -1705,6 +1705,9 @@ select:focus {
 
 .quiz-chat-float-head {
   flex: 0 0 auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1712,6 +1715,10 @@ select:focus {
   padding: 0.7rem 0.9rem;
   border-bottom: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.6);
+}
+
+.quiz-chat-float-head:active {
+  cursor: grabbing;
 }
 
 .quiz-chat-float-title {
@@ -3879,6 +3886,31 @@ select:focus {
   background: #fff;
   border-color: var(--line-strong);
   box-shadow: var(--shadow-soft);
+}
+
+.expression-title-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.expression-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.expression-familiarity {
+  flex: 0 0 auto;
+  font-size: 0.64rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.75);
 }
 
 .expression-title-text {

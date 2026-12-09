@@ -60,7 +60,10 @@
               type="button"
               @click="store.select(item.id)"
             >
-              <span class="expression-title-text">{{ item.title }}</span>
+              <span class="expression-title-line">
+                <span class="expression-title-text">{{ item.title }}</span>
+                <span class="expression-familiarity">{{ item.known ? 'known' : (item.familiarity ?? 0) }}</span>
+              </span>
               <span class="expression-title-preview">{{ previewOf(item.note) }}</span>
             </button>
           </li>
@@ -82,7 +85,12 @@
                 @keydown.esc.prevent="cancelRename"
                 @blur="commitRename"
               />
-              <h3 v-else>{{ selected.title }}</h3>
+              <div v-else class="expression-title-row">
+                <h3>{{ selected.title }}</h3>
+                <span class="expression-familiarity" :title="`Practice level ${selected.familiarity ?? 0} of 16`">
+                  {{ selected.known ? 'known' : `${selected.familiarity ?? 0}/16` }}
+                </span>
+              </div>
             </div>
 
             <div class="expression-actions">

@@ -1,8 +1,63 @@
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Scale } from 'lucide-vue-next';
 import { api } from '@/services/api';
 const props = defineProps();
 const emit = defineEmits();
+const POSITION_KEY = 'lingoai-quiz-tutor-position';
+const position = ref(null);
+const dragging = ref(false);
+const floatStyle = computed(() => (position.value
+    ? { left: `${position.value.x}px`, top: `${position.value.y}px`, right: 'auto' }
+    : undefined));
+function clampPosition(x, y) {
+    const width = 380;
+    const height = 420;
+    const maxX = Math.max(8, window.innerWidth - width - 8);
+    const maxY = Math.max(8, window.innerHeight - height - 8);
+    return { x: Math.min(Math.max(8, x), maxX), y: Math.min(Math.max(8, y), maxY) };
+}
+/** Drag the panel by its header; the position survives page reloads. */
+function startDrag(event) {
+    if (event.target.closest('button')) {
+        return;
+    }
+    const panel = event.currentTarget.closest('.quiz-chat-float');
+    if (!panel) {
+        return;
+    }
+    const rect = panel.getBoundingClientRect();
+    const offsetX = event.clientX - rect.left;
+    const offsetY = event.clientY - rect.top;
+    dragging.value = true;
+    const move = (moveEvent) => {
+        const next = clampPosition(moveEvent.clientX - offsetX, moveEvent.clientY - offsetY);
+        position.value = next;
+    };
+    const up = () => {
+        dragging.value = false;
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        if (position.value) {
+            window.localStorage.setItem(POSITION_KEY, JSON.stringify(position.value));
+        }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+}
+onMounted(() => {
+    try {
+        const saved = window.localStorage.getItem(POSITION_KEY);
+        if (saved) {
+            const parsed = JSON.parse(saved);
+            if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+                position.value = clampPosition(parsed.x, parsed.y);
+            }
+        }
+    }
+    catch {
+        // A corrupt value only means the default corner is used.
+    }
+});
 const draft = ref('');
 const loading = ref(false);
 const appealing = ref(false);
@@ -208,8 +263,10 @@ let __VLS_components;
 let __VLS_directives;
 __VLS_asFunctionalElement(__VLS_intrinsicElements.section, __VLS_intrinsicElements.section)({
     ...{ class: "card quiz-chat-card quiz-chat-float" },
+    ...{ style: (__VLS_ctx.floatStyle) },
 });
 __VLS_asFunctionalElement(__VLS_intrinsicElements.div, __VLS_intrinsicElements.div)({
+    ...{ onPointerdown: (__VLS_ctx.startDrag) },
     ...{ class: "quiz-chat-float-head" },
 });
 if (__VLS_ctx.canAppeal && !__VLS_ctx.appealAccepted) {
@@ -314,6 +371,8 @@ const __VLS_self = (await import('vue')).defineComponent({
     setup() {
         return {
             Scale: Scale,
+            floatStyle: floatStyle,
+            startDrag: startDrag,
             draft: draft,
             loading: loading,
             appealing: appealing,

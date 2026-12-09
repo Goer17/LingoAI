@@ -1,6 +1,6 @@
 <template>
-  <section class="card quiz-chat-card quiz-chat-float">
-    <div class="quiz-chat-float-head">
+  <section class="card quiz-chat-card quiz-chat-float" :style="floatStyle">
+    <div class="quiz-chat-float-head" @pointerdown="startDrag">
       <button
         v-if="canAppeal && !appealAccepted"
         class="button button-secondary button-tight quiz-chat-appeal"
@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Scale } from 'lucide-vue-next';
 import { api } from '@/services/api';
 import type { QuizSession } from '@/types/models';
@@ -78,6 +78,70 @@ const emit = defineEmits<{
   /** Esc leaves the composer so the quiz regains keyboard focus. */
   dismiss: [];
 }>();
+
+const POSITION_KEY = 'lingoai-quiz-tutor-position';
+const position = ref<{ x: number; y: number } | null>(null);
+const dragging = ref(false);
+
+const floatStyle = computed(() => (position.value
+  ? { left: `${position.value.x}px`, top: `${position.value.y}px`, right: 'auto' }
+  : undefined));
+
+function clampPosition(x: number, y: number) {
+  const width = 380;
+  const height = 420;
+  const maxX = Math.max(8, window.innerWidth - width - 8);
+  const maxY = Math.max(8, window.innerHeight - height - 8);
+  return { x: Math.min(Math.max(8, x), maxX), y: Math.min(Math.max(8, y), maxY) };
+}
+
+/** Drag the panel by its header; the position survives page reloads. */
+function startDrag(event: PointerEvent) {
+  if ((event.target as HTMLElement).closest('button')) {
+    return;
+  }
+
+  const panel = (event.currentTarget as HTMLElement).closest('.quiz-chat-float') as HTMLElement | null;
+  if (!panel) {
+    return;
+  }
+
+  const rect = panel.getBoundingClientRect();
+  const offsetX = event.clientX - rect.left;
+  const offsetY = event.clientY - rect.top;
+  dragging.value = true;
+
+  const move = (moveEvent: PointerEvent) => {
+    const next = clampPosition(moveEvent.clientX - offsetX, moveEvent.clientY - offsetY);
+    position.value = next;
+  };
+
+  const up = () => {
+    dragging.value = false;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    if (position.value) {
+      window.localStorage.setItem(POSITION_KEY, JSON.stringify(position.value));
+    }
+  };
+
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+}
+
+onMounted(() => {
+  try {
+    const saved = window.localStorage.getItem(POSITION_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved) as { x?: number; y?: number };
+      if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+        position.value = clampPosition(parsed.x, parsed.y);
+      }
+    }
+  } catch {
+    // A corrupt value only means the default corner is used.
+  }
+});
 
 const draft = ref('');
 const loading = ref(false);
