@@ -15,8 +15,8 @@ export const LISTENING_FULL_BLANK_FAMILIARITY = 10;
  *  LISTENING_FULL_BLANK_FAMILIARITY. */
 export const LISTENING_MIN_BLANK_RATIO = 0.4;
 
-/** Expression notes: familiarity cap before a note is marked known. */
-export const EXPRESSION_MAX_FAMILIARITY = 16;
+/** Expression notes: familiarity cap; reaching it marks the note known. */
+export const EXPRESSION_MAX_FAMILIARITY = 100;
 
 interface Trackable {
   familiarity: number;

@@ -4,7 +4,7 @@ import { createTranslationJudgePrompt } from '../prompts/expressionJudgePrompt.j
 import type { QuizQuestion, QuizSession } from '../types/models.js';
 import { AppError, found } from '../utils/http.js';
 import { judgeQuizAppeal, judgeTranslation, streamChat } from './ai/llm.js';
-import { completeExpressionSession } from './expressionPracticeService.js';
+import { applyExpressionAnswer, completeExpressionSession } from './expressionPracticeService.js';
 import { getImageDataUrl, getOrCreateSentenceImage } from './imageService.js';
 import { applyListeningResults } from './listeningService.js';
 import { clearSolvedMistakes, forgetMistakeFor, recordMistakes } from './mistakeService.js';
@@ -88,8 +88,15 @@ export async function answerQuestion(sessionId: string, questionId: string, resp
     verdict = { isCorrect: judged.isCorrect, reason: judged.reason, corrected: judged.corrected };
   }
 
+  const alreadyAnswered = session.answers.some((item) => item.questionId === question.id);
   const wasCompleted = session.completed;
   const updated = recordAnswer(session, question, response, verdict);
+  if (!alreadyAnswered && session.sourceType === 'expression_task') {
+    const recorded = updated.answers.find((item) => item.questionId === question.id);
+    if (recorded) {
+      applyExpressionAnswer(updated, question, recorded.isCorrect);
+    }
+  }
   const notebook = updated.completed && !wasCompleted ? completeSession(updated) : {};
   return { session: updated, ...notebook };
 }

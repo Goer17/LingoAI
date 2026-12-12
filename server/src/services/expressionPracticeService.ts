@@ -1,7 +1,7 @@
 import { EXPRESSION_MAX_FAMILIARITY } from '../config/familiarity.js';
 import { expressionRoundRepository } from '../db/repositories.js';
 import { createExpressionQuestionsPrompt } from '../prompts/expressionQuestionsPrompt.js';
-import type { ExpressionRound, QuizSession, WritingTopic, WritingTopicKind } from '../types/models.js';
+import type { ExpressionRound, QuizQuestion, QuizSession, WritingTopic, WritingTopicKind } from '../types/models.js';
 import { AppError, errorMessage } from '../utils/http.js';
 import { createId } from '../utils/id.js';
 import { generateExpressionQuestions } from './ai/llm.js';
@@ -18,9 +18,6 @@ import { getWritingTopicById, listWritingTopics, updateWritingTopicFamiliarity }
 
 /** Earlier rounds on the same notes fed back to the model. */
 const HISTORY_ROUNDS = 5;
-/** Accuracy needed for +1 familiarity: 90% up to level 8, perfect above. */
-const EASY_PASS_RATIO = 0.9;
-const HARD_PASS_FROM = 8;
 
 /** Lowest-familiarity active note of a kind with some content (ties: newest), or null. */
 function pickPracticeTopic(kind: WritingTopicKind): WritingTopic | null {
@@ -52,17 +49,28 @@ async function generateRound(topicIds: string[], source: ExpressionRound['source
   }
 
   const count = getSettings().expressionMaxQuestions;
-  const generated = await generateExpressionQuestions(createExpressionQuestionsPrompt({
-    notes: notes.map((note) => ({ title: note.title, kind: note.kind, note: note.note })),
-    history: recentRounds(notes.map((note) => note.id)),
-    count,
+  const slots = notes
+    .map((note, index) => ({
+      note,
+      count: Math.floor(count / notes.length) + (index < count % notes.length ? 1 : 0),
+    }))
+    .filter((slot) => slot.count > 0);
+
+  const batches = await Promise.all(slots.map(async ({ note, count: noteCount }) => {
+    const generated = await generateExpressionQuestions(createExpressionQuestionsPrompt({
+      notes: [{ title: note.title, kind: note.kind, note: note.note }],
+      history: recentRounds([note.id]),
+      count: noteCount,
+    }));
+    return generated.questions.slice(0, noteCount).map((item) => ({
+      id: createId('expr-q'),
+      topicId: note.id,
+      chinese: item.chinese.trim(),
+      reference: item.reference.trim(),
+    }));
   }));
 
-  const questions = generated.questions.slice(0, count).map((item) => ({
-    id: createId('expr-q'),
-    chinese: item.chinese.trim(),
-    reference: item.reference.trim(),
-  }));
+  const questions = batches.flat();
   if (questions.length === 0) {
     throw new Error('The model returned no questions.');
   }
@@ -91,6 +99,7 @@ async function runPracticeTask(taskId: string, topicIds: string[], source: Expre
         word: question.reference,
         sentence: question.chinese,
         answer: question.reference,
+        ...(question.topicId ? { topicId: question.topicId } : {}),
       })),
       'expression_task',
       { expressionTopicIds: round.topicIds, expressionRoundId: round.id },
@@ -144,26 +153,25 @@ function recordRoundResults(session: QuizSession) {
 }
 
 /**
- * Finished session: record the round's results and give +1 familiarity to
- * each drilled note that passed.
+ * Move Expression note familiarity on each answered question:
+ * +1 when correct, -1 when wrong, clamped to [0, EXPRESSION_MAX_FAMILIARITY].
+ * Reaching EXPRESSION_MAX_FAMILIARITY marks the note known.
  */
-export function completeExpressionSession(session: QuizSession) {
-  recordRoundResults(session);
-  const total = session.answers.length;
-  const accuracy = total > 0 ? session.answers.filter((answer) => answer.isCorrect).length / total : 0;
-
-  for (const id of session.expressionTopicIds ?? []) {
+export function applyExpressionAnswer(session: QuizSession, question: QuizQuestion, isCorrect: boolean) {
+  const topicIds = question.topicId ? [question.topicId] : (session.expressionTopicIds ?? []);
+  const delta = isCorrect ? 1 : -1;
+  for (const id of topicIds) {
     const topic = getWritingTopicById(id);
     if (!topic) {
       continue;
     }
 
-    const required = topic.familiarity > HARD_PASS_FROM ? 1 : EASY_PASS_RATIO;
-    if (accuracy + 1e-9 < required) {
-      continue;
-    }
-
-    const next = topic.familiarity + 1;
-    updateWritingTopicFamiliarity(id, Math.min(next, EXPRESSION_MAX_FAMILIARITY + 1), next > EXPRESSION_MAX_FAMILIARITY);
+    const next = Math.max(0, Math.min(EXPRESSION_MAX_FAMILIARITY, topic.familiarity + delta));
+    updateWritingTopicFamiliarity(id, next, next >= EXPRESSION_MAX_FAMILIARITY);
   }
+}
+
+/** Finished session: record the round's verdicts so later rounds can re-drill mistakes. */
+export function completeExpressionSession(session: QuizSession) {
+  recordRoundResults(session);
 }

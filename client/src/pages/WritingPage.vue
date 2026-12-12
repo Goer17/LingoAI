@@ -87,8 +87,8 @@
               />
               <div v-else class="expression-title-row">
                 <h3>{{ selected.title }}</h3>
-                <span class="expression-familiarity" :title="`Practice level ${selected.familiarity ?? 0} of 16`">
-                  {{ selected.known ? 'known' : `${selected.familiarity ?? 0}/16` }}
+                <span class="expression-familiarity" :title="`Practice level ${selected.familiarity ?? 0} of 100`">
+                  {{ selected.known ? 'known' : `${selected.familiarity ?? 0}/100` }}
                 </span>
               </div>
             </div>

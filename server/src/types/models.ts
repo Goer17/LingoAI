@@ -88,6 +88,7 @@ export interface QuizQuestion {
   audioUrl?: string;
   imageUrl?: string;
   mistakeId?: string;
+  topicId?: string;
   blanks?: QuizBlank[];
 }
 
@@ -199,6 +200,8 @@ export type WritingTopicKind = 'grammar' | 'topic';
 
 export interface ExpressionQuestion {
   id: string;
+  /** Expression note this question was generated from. */
+  topicId?: string;
   /** Prompt shown to the learner (Chinese). */
   chinese: string;
   /** Reference English answer the judge compares against. */
@@ -227,9 +230,9 @@ export interface WritingTopic {
   note: string;
   createdAt: string;
   updatedAt: string;
-  /** 0-16 practice level; see expressionPracticeService for the bump rules. */
+  /** 0-100 practice level: +1 per correct answer, -1 per wrong answer. */
   familiarity: number;
-  /** Set once familiarity passes 16: no longer picked for practice. */
+  /** Set once familiarity reaches 100: no longer picked for practice. */
   known?: boolean;
 }
 

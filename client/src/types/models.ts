@@ -201,9 +201,9 @@ export interface WritingTopic {
   note: string;
   createdAt: string;
   updatedAt: string;
-  /** 0-16 practice level. */
+  /** 0-100 practice level. */
   familiarity: number;
-  /** Set once familiarity passes 16: no longer picked for practice. */
+  /** Set once familiarity reaches 100: no longer picked for practice. */
   known?: boolean;
 }
 
