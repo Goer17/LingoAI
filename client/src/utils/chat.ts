@@ -1,7 +1,14 @@
 import type { ChatMessage } from '@/types/models';
 
+function localId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function localMessage(role: ChatMessage['role'], content: string): ChatMessage {
-  return { id: `local-${role}-${crypto.randomUUID()}`, role, content, createdAt: new Date().toISOString() };
+  return { id: `local-${role}-${localId()}`, role, content, createdAt: new Date().toISOString() };
 }
 
 /**
