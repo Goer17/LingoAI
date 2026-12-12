@@ -69,12 +69,12 @@ function cleanupIslands(blocks: RawBlock[]): RawBlock[] {
       }
       const prevSize = prev.removed.length + prev.added.length;
       const nextSize = next.removed.length + next.added.length;
+      const shiftedAcrossFunctionWord = (prev.removed.length === 0 && next.added.length === 0)
+        || (prev.added.length === 0 && next.removed.length === 0);
       if (
         curr.pol.length === 1
         && FUNCTION_WORDS.has(curr.pol[0].key.toLowerCase())
-        && prevSize >= 3
-        && nextSize >= 3
-        && prevSize + nextSize >= 7
+        && (shiftedAcrossFunctionWord || (prevSize >= 3 && nextSize >= 3 && prevSize + nextSize >= 7))
       ) {
         out.splice(i - 1, 3, {
           kind: 'change',
