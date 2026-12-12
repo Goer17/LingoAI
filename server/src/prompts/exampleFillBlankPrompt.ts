@@ -1,4 +1,4 @@
-export interface ExampleFillBlankItem {
+interface ExampleFillBlankItem {
   word: string;
   sentence: string;
   /** Formatted gloss (part of speech + English/Chinese meaning) of the single

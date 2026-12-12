@@ -114,6 +114,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { Check, Pencil, RefreshCw, Volume2 } from 'lucide-vue-next';
+import { renderMarkdown } from '@/utils/markdown';
 import type { ListeningEntry } from '@/types/models';
 
 const draft = ref('');
@@ -236,103 +237,4 @@ watch(
     chatHistoryRef.value.scrollTop = chatHistoryRef.value.scrollHeight;
   },
 );
-
-function renderMarkdown(content: string) {
-  const normalized = escapeHtml(content).replace(/\r\n/g, '\n');
-  const codeBlocks: string[] = [];
-  const withCodeTokens = normalized.replace(/```([a-zA-Z0-9_-]+)?\n([\s\S]*?)```/g, (_match, lang, block) => {
-    const token = `@@CODEBLOCK_${codeBlocks.length}@@`;
-    const langAttr = lang ? ` data-lang="${lang}"` : '';
-    codeBlocks.push(`<pre class="md-pre"${langAttr}><code>${block}</code></pre>`);
-    return token;
-  });
-
-  const lines = withCodeTokens.split('\n');
-  const parts: string[] = [];
-  let listType: 'ul' | 'ol' | null = null;
-
-  function closeListIfNeeded() {
-    if (!listType) {
-      return;
-    }
-
-    parts.push(`</${listType}>`);
-    listType = null;
-  }
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      closeListIfNeeded();
-      continue;
-    }
-
-    if (/^@@CODEBLOCK_\d+@@$/.test(trimmed)) {
-      closeListIfNeeded();
-      parts.push(trimmed);
-      continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) {
-      closeListIfNeeded();
-      const level = heading[1].length;
-      parts.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
-      continue;
-    }
-
-    const unordered = trimmed.match(/^[-*+]\s+(.+)$/);
-    if (unordered) {
-      if (listType !== 'ul') {
-        closeListIfNeeded();
-        listType = 'ul';
-        parts.push('<ul>');
-      }
-      parts.push(`<li>${renderInlineMarkdown(unordered[1])}</li>`);
-      continue;
-    }
-
-    const ordered = trimmed.match(/^\d+\.\s+(.+)$/);
-    if (ordered) {
-      if (listType !== 'ol') {
-        closeListIfNeeded();
-        listType = 'ol';
-        parts.push('<ol>');
-      }
-      parts.push(`<li>${renderInlineMarkdown(ordered[1])}</li>`);
-      continue;
-    }
-
-    const quote = trimmed.match(/^>\s?(.+)$/);
-    if (quote) {
-      closeListIfNeeded();
-      parts.push(`<blockquote>${renderInlineMarkdown(quote[1])}</blockquote>`);
-      continue;
-    }
-
-    closeListIfNeeded();
-    parts.push(`<p>${renderInlineMarkdown(trimmed)}</p>`);
-  }
-
-  closeListIfNeeded();
-  return parts.join('').replace(/@@CODEBLOCK_(\d+)@@/g, (_match, index) => codeBlocks[Number(index)] ?? '');
-}
-
-function renderInlineMarkdown(text: string) {
-  return text
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll('\'', '&#39;');
-}
 </script>

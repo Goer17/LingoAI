@@ -10,236 +10,106 @@ import {
   deleteReadingCategory,
   deleteReadingMark,
   getReadingArticleBundle,
-  listReadingArticles,
+  listReadingArticleSummaries,
   listReadingCategories,
   resegmentReadingArticle,
   resolveReadingCitations,
   streamReadingReply,
   updateReadingMarkNote,
 } from '../services/readingService.js';
-import { readingMarkRepository } from '../db/repositories.js';
-import { fail, ok } from '../utils/http.js';
+import type { ReadingArticle } from '../types/models.js';
+import { found, handle, parseBody } from '../utils/http.js';
+import { deltaSender, streamSse } from '../utils/sse.js';
 
-export const readingRouter = Router();
-
-const categorySchema = z.object({
-  name: z.string().trim().min(1).max(80),
-});
-
+const categorySchema = z.object({ name: z.string().trim().min(1).max(80) });
 const articleSchema = z.object({
   categoryId: z.string().max(200).optional(),
   title: z.string().trim().min(1).max(300),
   content: z.string().trim().min(40).max(200_000),
 });
-
 const markSchema = z.object({
   kind: z.enum(['highlight', 'underline']),
   paragraphIndex: z.number().int().positive(),
   startOffset: z.number().int().min(0),
   endOffset: z.number().int().min(0),
 });
-
-const noteSchema = z.object({
-  note: z.string().max(4000),
-});
-
+const noteSchema = z.object({ note: z.string().max(4000) });
 const chatSchema = z.object({
   message: z.string().trim().min(1).max(8000),
-  citations: z
-    .array(z.object({ markId: z.string().min(1) }))
-    .max(24)
-    .optional(),
+  citations: z.array(z.object({ markId: z.string().min(1) })).max(24).optional(),
 });
 
-readingRouter.get('/categories', (_req, res) => ok(res, listReadingCategories()));
+const ARTICLE_NOT_FOUND = 'Article not found.';
+const MARK_NOT_FOUND = 'Mark not found.';
 
-readingRouter.post('/categories', (req, res) => {
-  const parsed = categorySchema.safeParse(req.body);
-  if (!parsed.success) {
-    return fail(res, 400, 'Category name is required.');
-  }
+function chatState(article: ReadingArticle) {
+  return { id: article.id, updatedAt: article.updatedAt, chatHistory: article.chatHistory };
+}
 
-  try {
-    return ok(res, createReadingCategory(parsed.data.name));
-  } catch (error) {
-    return fail(res, 400, error instanceof Error ? error.message : 'Unable to create category.');
-  }
-});
+export const readingRouter = Router();
 
-readingRouter.post('/categories/:id/delete', (req, res) => {
-  const result = deleteReadingCategory(req.params.id);
-  if (!result.removed) {
-    return fail(res, 400, result.reason ?? 'Unable to delete category.');
-  }
-  return ok(res, { removed: true });
-});
+readingRouter.get('/categories', handle(() => listReadingCategories()));
 
-readingRouter.get('/articles', (req, res) => {
-  const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined;
-  const articles = listReadingArticles(categoryId).map((article) => ({
-    id: article.id,
-    categoryId: article.categoryId,
-    title: article.title,
-    createdAt: article.createdAt,
-    updatedAt: article.updatedAt,
-    paragraphCount: article.paragraphs.length,
-    markCount: readingMarkRepository.countByArticle(article.id),
-    ...(article.summary ? { summary: article.summary } : {}),
-  }));
+readingRouter.post('/categories', handle((req) => {
+  const { name } = parseBody(categorySchema, req.body, 'Category name is required.');
+  return createReadingCategory(name);
+}));
 
-  return ok(res, articles);
-});
+readingRouter.post('/categories/:id/delete', handle((req) => {
+  deleteReadingCategory(req.params.id);
+  return { removed: true };
+}));
 
-readingRouter.post('/articles', async (req, res) => {
-  const parsed = articleSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return fail(res, 400, 'Title and content are required.');
-  }
+readingRouter.get('/articles', handle((req) => (
+  listReadingArticleSummaries(typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined)
+)));
 
-  try {
-    const article = await createReadingArticle({
-      categoryId: parsed.data.categoryId ?? '',
-      title: parsed.data.title,
-      content: parsed.data.content,
-    });
-    return ok(res, article);
-  } catch (error) {
-    return fail(res, 400, error instanceof Error ? error.message : 'Unable to create article.');
-  }
-});
+readingRouter.post('/articles', handle((req) => {
+  const { categoryId, title, content } = parseBody(articleSchema, req.body, 'Title and content are required.');
+  return createReadingArticle({ categoryId: categoryId ?? '', title, content });
+}));
 
-readingRouter.get('/articles/:id', (req, res) => {
-  const bundle = getReadingArticleBundle(req.params.id);
-  if (!bundle) {
-    return fail(res, 404, 'Article not found.');
-  }
+readingRouter.get('/articles/:id', handle((req) => found(getReadingArticleBundle(req.params.id), ARTICLE_NOT_FOUND)));
 
-  return ok(res, bundle);
-});
+readingRouter.post('/articles/:id/resegment', handle(async (req) => (
+  found(await resegmentReadingArticle(req.params.id), ARTICLE_NOT_FOUND)
+)));
 
-readingRouter.post('/articles/:id/resegment', async (req, res) => {
-  try {
-    const article = await resegmentReadingArticle(req.params.id);
-    if (!article) {
-      return fail(res, 404, 'Article not found.');
+readingRouter.post('/articles/:id/delete', handle((req) => {
+  found(deleteReadingArticle(req.params.id) || null, ARTICLE_NOT_FOUND);
+  return { removed: true };
+}));
+
+readingRouter.post('/articles/:id/marks', handle((req) => {
+  const mark = parseBody(markSchema, req.body, 'Invalid mark range.');
+  return createReadingMark({ articleId: req.params.id, ...mark });
+}));
+
+readingRouter.post('/marks/:id/note', handle((req) => {
+  const { note } = parseBody(noteSchema, req.body, 'Invalid note.');
+  return found(updateReadingMarkNote(req.params.id, note), MARK_NOT_FOUND);
+}));
+
+readingRouter.post('/marks/:id/delete', handle((req) => {
+  found(deleteReadingMark(req.params.id) || null, MARK_NOT_FOUND);
+  return { removed: true };
+}));
+
+/** Article chat: optional `citations` frame, `delta` frames, then `done` with the stored history. */
+readingRouter.post('/articles/:id/chat/stream', handle(async (req, res) => {
+  const { message, citations: requested } = parseBody(chatSchema, req.body, 'Message is required.');
+  const { article } = found(getReadingArticleBundle(req.params.id), ARTICLE_NOT_FOUND);
+  const citations = resolveReadingCitations(article.id, requested);
+  const withQuestion = found(appendReadingChat(article.id, 'user', message, citations), ARTICLE_NOT_FOUND);
+
+  await streamSse(res, async (send) => {
+    if (citations.length > 0) {
+      send({ type: 'citations', citations });
     }
-    return ok(res, article);
-  } catch (error) {
-    return fail(res, 400, error instanceof Error ? error.message : 'Unable to re-segment article.');
-  }
-});
+    const reply = await streamReadingReply({ article: withQuestion, question: message, citations, onDelta: deltaSender(send) });
+    const updated = appendReadingChat(article.id, 'assistant', reply);
+    return { article: updated ? chatState(updated) : null };
+  }, 'Reading chat failed.');
+}));
 
-readingRouter.post('/articles/:id/delete', (req, res) => {
-  if (!deleteReadingArticle(req.params.id)) {
-    return fail(res, 404, 'Article not found.');
-  }
-  return ok(res, { removed: true });
-});
-
-readingRouter.post('/articles/:id/marks', (req, res) => {
-  const parsed = markSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return fail(res, 400, 'Invalid mark range.');
-  }
-
-  try {
-    const mark = createReadingMark({
-      articleId: req.params.id,
-      kind: parsed.data.kind,
-      paragraphIndex: parsed.data.paragraphIndex,
-      startOffset: parsed.data.startOffset,
-      endOffset: parsed.data.endOffset,
-    });
-    return ok(res, mark);
-  } catch (error) {
-    return fail(res, 400, error instanceof Error ? error.message : 'Unable to save mark.');
-  }
-});
-
-readingRouter.post('/marks/:id/note', (req, res) => {
-  const parsed = noteSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return fail(res, 400, 'Invalid note.');
-  }
-
-  const mark = updateReadingMarkNote(req.params.id, parsed.data.note);
-  if (!mark) {
-    return fail(res, 404, 'Mark not found.');
-  }
-  return ok(res, mark);
-});
-
-readingRouter.post('/marks/:id/delete', (req, res) => {
-  if (!deleteReadingMark(req.params.id)) {
-    return fail(res, 404, 'Mark not found.');
-  }
-  return ok(res, { removed: true });
-});
-
-readingRouter.post('/articles/:id/chat/stream', async (req, res) => {
-  const parsed = chatSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return fail(res, 400, 'Message is required.');
-  }
-
-  const bundle = getReadingArticleBundle(req.params.id);
-  if (!bundle) {
-    return fail(res, 404, 'Article not found.');
-  }
-
-  const citations = resolveReadingCitations(bundle.article.id, parsed.data.citations);
-  const withQuestion = appendReadingChat(bundle.article.id, 'user', parsed.data.message, citations);
-  if (!withQuestion) {
-    return fail(res, 404, 'Article not found.');
-  }
-
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders();
-
-  try {
-    if (citations.length > 0 && !res.writableEnded) {
-      res.write(`data: ${JSON.stringify({ type: 'citations', citations })}\n\n`);
-    }
-
-    const reply = await streamReadingReply({
-      article: withQuestion,
-      question: parsed.data.message,
-      citations,
-      onDelta: (chunk) => {
-        if (res.writableEnded) {
-          return;
-        }
-        res.write(`data: ${JSON.stringify({ type: 'delta', content: chunk })}\n\n`);
-      },
-    });
-
-    const updated = appendReadingChat(bundle.article.id, 'assistant', reply);
-    res.write(
-      `data: ${JSON.stringify({
-        type: 'done',
-        article: updated
-          ? { id: updated.id, updatedAt: updated.updatedAt, chatHistory: updated.chatHistory }
-          : null,
-      })}\n\n`,
-    );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Reading chat failed.';
-    if (!res.writableEnded) {
-      res.write(`data: ${JSON.stringify({ type: 'error', error: message })}\n\n`);
-    }
-  } finally {
-    if (!res.writableEnded) {
-      res.end();
-    }
-  }
-});
-
-readingRouter.post('/articles/:id/chat/clear', (req, res) => {
-  const updated = clearReadingChat(req.params.id);
-  if (!updated) {
-    return fail(res, 404, 'Article not found.');
-  }
-  return ok(res, { id: updated.id, updatedAt: updated.updatedAt, chatHistory: updated.chatHistory });
-});
+readingRouter.post('/articles/:id/chat/clear', handle((req) => chatState(found(clearReadingChat(req.params.id), ARTICLE_NOT_FOUND))));

@@ -135,12 +135,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { api } from '@/services/api';
 import { useConfirmStore } from '@/stores/confirm';
+import { useTasksStore } from '@/stores/tasks';
 import { useWritingStore } from '@/stores/writing';
 import MarkdownRichEditor from '@/components/MarkdownRichEditor.vue';
 
 const store = useWritingStore();
+const tasksStore = useTasksStore();
 const router = useRouter();
 const confirm = useConfirmStore();
 
@@ -299,7 +300,7 @@ async function handlePractice() {
   practising.value = true;
   try {
     await persist();
-    await api.createExpressionPractice(topic.id);
+    await tasksStore.createExpressionTask(topic.id);
     await router.push('/tasks');
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to start practice.';

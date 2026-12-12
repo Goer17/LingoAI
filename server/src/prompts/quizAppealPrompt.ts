@@ -3,7 +3,7 @@
  * appealed it. The rule is deliberately strict: accept only a spelling
  * difference in one word; reject synonyms, paraphrases and grammar changes.
  */
-export interface QuizAppealContext {
+interface QuizAppealContext {
   word: string;
   sentence: string;
   type: 'fill_blank' | 'listening' | 'translation';

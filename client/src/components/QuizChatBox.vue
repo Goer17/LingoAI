@@ -53,6 +53,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Scale } from 'lucide-vue-next';
 import { api } from '@/services/api';
+import { renderMarkdown } from '@/utils/markdown';
 import type { QuizSession } from '@/types/models';
 
 interface ChatMsg {
@@ -63,12 +64,6 @@ interface ChatMsg {
 const props = defineProps<{
   sessionId: string;
   questionId: string;
-  word: string;
-  sentence: string;
-  type: 'fill_blank' | 'listening' | 'translation';
-  answer: string;
-  userResponse: string;
-  isCorrect: boolean;
   canAppeal: boolean;
   questionIndex: number;
 }>();
@@ -249,21 +244,16 @@ async function handleSend() {
 
   try {
     let streamedContent = '';
+    const history = chatMessages.value.slice(0, -1);
     const assistantMsg: ChatMsg = { role: 'assistant', content: '' };
     chatMessages.value = [...chatMessages.value, assistantMsg];
     const assistantIndex = chatMessages.value.length - 1;
 
     await api.streamQuizQuestionChat(
-      {
-        messages: chatMessages.value.slice(0, -1).map((m) => ({ role: m.role, content: m.content })),
-        word: props.word,
-        sentence: props.sentence,
-        type: props.type,
-        answer: props.answer,
-        userResponse: props.userResponse,
-        isCorrect: props.isCorrect,
-        newMessage: text,
-      },
+      props.sessionId,
+      props.questionId,
+      history,
+      text,
       (chunk) => {
         streamedContent += chunk;
         chatMessages.value[assistantIndex] = { ...assistantMsg, content: streamedContent };
@@ -276,103 +266,5 @@ async function handleSend() {
   } finally {
     loading.value = false;
   }
-}
-
-function renderMarkdown(content: string) {
-  const normalized = escapeHtml(content).replace(/\r\n/g, '\n');
-  const codeBlocks: string[] = [];
-  const withCodeTokens = normalized.replace(/```([a-zA-Z0-9_-]+)?\n([\s\S]*?)```/g, (_match, lang, block) => {
-    const token = `@@CODEBLOCK_${codeBlocks.length}@@`;
-    const langAttr = lang ? ` data-lang="${lang}"` : '';
-    codeBlocks.push(`<pre class="md-pre"${langAttr}><code>${block}</code></pre>`);
-    return token;
-  });
-
-  const lines = withCodeTokens.split('\n');
-  const parts: string[] = [];
-  let listType: 'ul' | 'ol' | null = null;
-
-  function closeListIfNeeded() {
-    if (!listType) {
-      return;
-    }
-    parts.push(`</${listType}>`);
-    listType = null;
-  }
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      closeListIfNeeded();
-      continue;
-    }
-
-    if (/^@@CODEBLOCK_\d+@@$/.test(trimmed)) {
-      closeListIfNeeded();
-      parts.push(trimmed);
-      continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) {
-      closeListIfNeeded();
-      const level = heading[1].length;
-      parts.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
-      continue;
-    }
-
-    const unordered = trimmed.match(/^[-*+]\s+(.+)$/);
-    if (unordered) {
-      if (listType !== 'ul') {
-        closeListIfNeeded();
-        listType = 'ul';
-        parts.push('<ul>');
-      }
-      parts.push(`<li>${renderInlineMarkdown(unordered[1])}</li>`);
-      continue;
-    }
-
-    const ordered = trimmed.match(/^\d+\.\s+(.+)$/);
-    if (ordered) {
-      if (listType !== 'ol') {
-        closeListIfNeeded();
-        listType = 'ol';
-        parts.push('<ol>');
-      }
-      parts.push(`<li>${renderInlineMarkdown(ordered[1])}</li>`);
-      continue;
-    }
-
-    const quote = trimmed.match(/^>\s?(.+)$/);
-    if (quote) {
-      closeListIfNeeded();
-      parts.push(`<blockquote>${renderInlineMarkdown(quote[1])}</blockquote>`);
-      continue;
-    }
-
-    closeListIfNeeded();
-    parts.push(`<p>${renderInlineMarkdown(trimmed)}</p>`);
-  }
-
-  closeListIfNeeded();
-  return parts.join('').replace(/@@CODEBLOCK_(\d+)@@/g, (_match, index) => codeBlocks[Number(index)] ?? '');
-}
-
-function renderInlineMarkdown(text: string) {
-  return text
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll('\'', '&#39;');
 }
 </script>

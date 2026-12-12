@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { api } from '@/services/api';
-import { clearStoredAccessToken, getStoredAccessToken, setStoredAccessToken } from '@/services/http';
+import { getStoredAccessToken, setStoredAccessToken } from '@/services/http';
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(getStoredAccessToken());
@@ -20,16 +20,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  function logout() {
-    token.value = '';
-    clearStoredAccessToken();
-  }
-
   return {
     token,
     loading,
     isAuthenticated,
     login,
-    logout,
   };
 });

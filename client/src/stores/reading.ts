@@ -27,7 +27,6 @@ export const useReadingStore = defineStore('reading', () => {
   const article = ref<ReadingArticle | null>(null);
   const marks = ref<ReadingMark[]>([]);
 
-  const loadingCategories = ref(false);
   const loadingArticles = ref(false);
   const loadingArticle = ref(false);
   const creatingArticle = ref(false);
@@ -37,20 +36,6 @@ export const useReadingStore = defineStore('reading', () => {
 
   const error = ref('');
   const notice = ref('');
-
-  /** Marks grouped by paragraph, used by the notes rail and the reader. */
-  const marksByParagraph = computed(() => {
-    const grouped = new Map<number, ReadingMark[]>();
-    for (const mark of marks.value) {
-      const bucket = grouped.get(mark.paragraphIndex);
-      if (bucket) {
-        bucket.push(mark);
-      } else {
-        grouped.set(mark.paragraphIndex, [mark]);
-      }
-    }
-    return grouped;
-  });
 
   const notesCount = computed(() => marks.value.filter((mark) => mark.note.trim()).length);
 
@@ -70,7 +55,6 @@ export const useReadingStore = defineStore('reading', () => {
   }
 
   async function loadCategories() {
-    loadingCategories.value = true;
     try {
       const data = await api.listReadingCategories();
       categories.value = data;
@@ -79,8 +63,6 @@ export const useReadingStore = defineStore('reading', () => {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load categories.');
-    } finally {
-      loadingCategories.value = false;
     }
   }
 
@@ -257,21 +239,17 @@ export const useReadingStore = defineStore('reading', () => {
     clearMessages();
 
     try {
-      await api.streamReadingChat(
+      const done = await api.streamReadingChat(
         current.id,
         input.message,
         input.citations.map((citation) => citation.markId),
-        {
-          onDelta: (chunk) => {
-            streamText.value += chunk;
-          },
-          onDone: ({ chatHistory }) => {
-            if (article.value) {
-              article.value = { ...article.value, chatHistory };
-            }
-          },
+        (chunk) => {
+          streamText.value += chunk;
         },
       );
+      if (done && article.value) {
+        article.value = { ...article.value, chatHistory: done.chatHistory, updatedAt: done.updatedAt };
+      }
       if (!article.value?.chatHistory.some((message) => message.role === 'assistant')) {
         throw new Error('The assistant reply was empty.');
       }
@@ -296,9 +274,7 @@ export const useReadingStore = defineStore('reading', () => {
     activeCategoryId,
     article,
     marks,
-    marksByParagraph,
     notesCount,
-    loadingCategories,
     loadingArticles,
     loadingArticle,
     creatingArticle,
@@ -322,7 +298,5 @@ export const useReadingStore = defineStore('reading', () => {
     clearChat,
     sendChat,
     setError,
-    setNotice,
-    clearMessages,
   };
 });

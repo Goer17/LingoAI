@@ -11,14 +11,14 @@
             <h2>Learning Queue</h2>
           </div>
           <div class="result-actions">
-            <button class="button button-secondary" type="button" :disabled="store.tasksLoading" @click="refresh">
+            <button class="button button-secondary" type="button" :disabled="store.loading" @click="refresh">
               Refresh
             </button>
             <button
               v-if="store.tasks.length > 0"
               class="button button-secondary"
               type="button"
-              @click="toggleDeleteMode"
+              @click="deleteMode = !deleteMode"
             >
               {{ deleteMode ? 'Cancel' : 'Delete' }}
             </button>
@@ -41,7 +41,7 @@
             <div class="task-main">
               <div class="inline-heading">
                 <strong>{{ formatTaskType(task.type) }}</strong>
-                <span class="task-status" :class="`status-${task.status}`">{{ formatStatusLabel(task.status) }}</span>
+                <span class="task-status" :class="`status-${task.status}`">{{ task.status.toUpperCase() }}</span>
               </div>
               <p class="muted-text">Generated: {{ formatDate(task.createdAt) }}</p>
               <p class="muted-text">Questions: {{ task.questionCount || '-' }}</p>
@@ -70,10 +70,10 @@
                 v-else
                 class="button button-primary"
                 type="button"
-                :disabled="task.status !== 'ready' || startingTaskId === task.id"
-                @click="startTask(task.id)"
+                :disabled="task.status !== 'ready' || !task.quizSessionId"
+                @click="startTask(task)"
               >
-                {{ startingTaskId === task.id ? 'Opening...' : 'Start' }}
+                Start
               </button>
             </div>
           </article>
@@ -124,14 +124,13 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { useVocabularyStore } from '@/stores/vocabulary';
+import { useTasksStore } from '@/stores/tasks';
 import type { LearningTask } from '@/types/models';
 
-const store = useVocabularyStore();
+const store = useTasksStore();
 const router = useRouter();
 const error = ref('');
 const message = ref('');
-const startingTaskId = ref('');
 const retryingTaskId = ref('');
 const deletingTaskId = ref('');
 const deleteMode = ref(false);
@@ -164,16 +163,8 @@ function formatTaskType(type: string) {
     .join(' ');
 }
 
-function formatStatusLabel(status: string) {
-  return status.toUpperCase();
-}
-
 function truncateText(value: string, maxLength: number) {
-  if (value.length <= maxLength) {
-    return value;
-  }
-
-  return `${value.slice(0, Math.max(0, maxLength - 3))}...`;
+  return value.length <= maxLength ? value : `${value.slice(0, Math.max(0, maxLength - 3))}...`;
 }
 
 async function refresh() {
@@ -185,27 +176,12 @@ async function refresh() {
   }
 }
 
-async function startTask(taskId: string) {
-  error.value = '';
-  startingTaskId.value = taskId;
-  try {
-    const task = store.tasks.find((item) => item.id === taskId);
-    if (!task) {
-      throw new Error('Task not found.');
-    }
-
-    if (task.type === 'expression') {
-      await router.push(`/expression-practice/${task.id}`);
-      return;
-    }
-
-    const sessionId = await store.startTask(taskId);
-    await router.push(`/quiz/${sessionId}`);
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to start task.';
-  } finally {
-    startingTaskId.value = '';
+async function startTask(task: LearningTask) {
+  if (!task.quizSessionId) {
+    error.value = 'Task is not ready yet.';
+    return;
   }
+  await router.push(`/quiz/${task.quizSessionId}`);
 }
 
 async function retryTask(taskId: string) {
@@ -245,16 +221,12 @@ function progressCopy(task: LearningTask) {
   return percent === null ? text : `${percent}% · ${text}`;
 }
 
-function toggleDeleteMode() {
-  deleteMode.value = !deleteMode.value;
-}
-
 async function deleteTask(taskId: string) {
   error.value = '';
   message.value = '';
   deletingTaskId.value = taskId;
   try {
-    await store.clearTask(taskId);
+    await store.deleteTask(taskId);
     message.value = 'Task removed.';
     if (store.tasks.length === 0) {
       deleteMode.value = false;

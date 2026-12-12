@@ -13,7 +13,4 @@ export const env = {
   audioDirectory: process.env.AUDIO_DIRECTORY ?? path.join(root, 'server/data/audio'),
   imageDirectory: process.env.IMAGE_DIRECTORY ?? path.join(root, 'server/data/images'),
   tokenPath: path.join(root, '.token'),
-  legacySettingsPath: path.join(root, 'server/data/settings.json'),
-  legacyVocabularyPath: path.join(root, 'server/data/vocabulary.json'),
-  legacyQuizSessionsPath: path.join(root, 'server/data/quiz-sessions.json'),
 };

@@ -1,6 +1,4 @@
-import type { ChatMessage } from '../types/models.js';
-
-export interface QuizQuestionContext {
+interface QuizQuestionContext {
   word: string;
   sentence: string;
   type: 'fill_blank' | 'listening' | 'translation';

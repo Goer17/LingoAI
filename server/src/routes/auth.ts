@@ -1,18 +1,16 @@
 import { Router } from 'express';
-import { validateAccessToken } from '../services/tokenService.js';
-import { fail, ok } from '../utils/http.js';
+import { z } from 'zod';
+import { isValidAccessToken } from '../middleware/auth.js';
+import { AppError, handle, parseBody } from '../utils/http.js';
+
+const loginSchema = z.object({ token: z.string().min(1) });
 
 export const authRouter = Router();
 
-authRouter.post('/login', (req, res) => {
-  const token = String(req.body?.token ?? '');
-  if (!token) {
-    return fail(res, 400, 'Token is required.');
+authRouter.post('/login', handle((req) => {
+  const { token } = parseBody(loginSchema, req.body, 'Token is required.');
+  if (!isValidAccessToken(token)) {
+    throw new AppError('Invalid token.', 401);
   }
-
-  if (!validateAccessToken(token)) {
-    return fail(res, 401, 'Invalid token.');
-  }
-
-  return ok(res, { token });
-});
+  return { token };
+}));

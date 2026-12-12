@@ -13,7 +13,7 @@
 
 /** Share of the picks that follow the familiarity ranking. The remainder is a
  *  random draw over the untouched part of the pool. */
-export const FAMILIARITY_PICK_SHARE = 2 / 3;
+const FAMILIARITY_PICK_SHARE = 2 / 3;
 
 type FamiliarityCandidate = {
   familiarity: number;

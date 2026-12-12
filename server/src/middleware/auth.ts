@@ -1,21 +1,26 @@
-import type { NextFunction, Request, Response } from 'express';
+import fs from 'node:fs';
+import type { RequestHandler } from 'express';
+import { env } from '../config/env.js';
 import { fail } from '../utils/http.js';
 
-const publicPaths = new Set(['/api/auth/login', '/api/health']);
+let cachedToken: string | null = null;
 
-export function requireAuth(req: Request, res: Response, next: NextFunction) {
-  if (publicPaths.has(req.path)) {
+/** The single access token lives in `.token` at the repository root. */
+export function isValidAccessToken(token: string) {
+  cachedToken ??= fs.readFileSync(env.tokenPath, 'utf8').trim();
+  return Boolean(token) && token.trim() === cachedToken;
+}
+
+const PUBLIC_PATHS = new Set(['/auth/login', '/health']);
+
+/** Mounted on `/api`: everything except login, health and media needs the token. */
+export const requireAccessToken: RequestHandler = (req, res, next) => {
+  if (PUBLIC_PATHS.has(req.path) || req.path.startsWith('/media/')) {
     return next();
   }
 
-  const token = req.header('x-access-token');
-  if (!token) {
-    return fail(res, 401, 'Missing access token.');
+  if (!isValidAccessToken(req.header('x-access-token') ?? '')) {
+    return fail(res, 401, 'Unauthorized.');
   }
-
-  if (token.length === 0) {
-    return fail(res, 401, 'Invalid access token.');
-  }
-
   return next();
-}
+};

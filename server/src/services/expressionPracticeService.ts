@@ -1,103 +1,68 @@
-import { expressionRoundRepository } from '../db/expressionRounds.js';
+import { EXPRESSION_MAX_FAMILIARITY } from '../config/familiarity.js';
+import { expressionRoundRepository } from '../db/repositories.js';
 import { createExpressionQuestionsPrompt } from '../prompts/expressionQuestionsPrompt.js';
-import { generateExpressionQuestions } from './openaiService.js';
+import type { ExpressionRound, QuizSession, WritingTopic, WritingTopicKind } from '../types/models.js';
+import { AppError, errorMessage } from '../utils/http.js';
+import { createId } from '../utils/id.js';
+import { generateExpressionQuestions } from './ai/llm.js';
 import { createQuizSession } from './quizService.js';
 import { getSettings } from './settingsService.js';
-import {
-  getWritingTopicById,
-  listWritingTopics,
-  updateWritingTopicFamiliarity,
-} from './writingService.js';
-import type { ExpressionQuestion, ExpressionRound, WritingTopic, WritingTopicKind } from '../types/models.js';
-import {
-  attachRoundToTask,
-  markLearningTaskFailed,
-  markLearningTaskReady,
-  recordTranslationMistake,
-  removeLearningTaskByRoundId,
-} from './taskService.js';
+import { attachRoundToTask, createLearningTask, markLearningTaskFailed, markLearningTaskReady, type TaskMeta } from './taskService.js';
+import { getWritingTopicById, listWritingTopics, updateWritingTopicFamiliarity } from './writingService.js';
 
-import { createId } from '../utils/id.js';
+/**
+ * Expression practice: translation rounds generated from the learner's
+ * grammar/topic notes. A round is stored (so later rounds can avoid repeats)
+ * and played through a regular `expression_task` quiz session.
+ */
 
-/** Rounds fed back to the model so it can avoid repeats and target weak spots. */
+/** Earlier rounds on the same notes fed back to the model. */
 const HISTORY_ROUNDS = 5;
-/** One familiarity point is worth this many correct answers, see bumpFamiliarity. */
+/** Accuracy needed for +1 familiarity: 90% up to level 8, perfect above. */
 const EASY_PASS_RATIO = 0.9;
 const HARD_PASS_FROM = 8;
-export const EXPRESSION_MAX_FAMILIARITY = 16;
 
-export const DEFAULT_EXPRESSION_QUESTIONS = 20;
-
-function questionCount() {
-  const configured = getSettings().expressionMaxQuestions;
-  if (typeof configured !== 'number' || !Number.isFinite(configured)) {
-    return DEFAULT_EXPRESSION_QUESTIONS;
-  }
-  return Math.min(50, Math.max(1, Math.round(configured)));
-}
-
-function normalizeTopic(topic: WritingTopic): WritingTopic {
-  return {
-    ...topic,
-    familiarity: typeof topic.familiarity === 'number' ? topic.familiarity : 0,
-    known: Boolean(topic.known),
-  };
-}
-
-/** Active (not yet known) notes of one kind, lowest familiarity first. */
-export function listPracticeTopics(kind: WritingTopicKind) {
+/** Lowest-familiarity active note of a kind with some content (ties: newest), or null. */
+function pickPracticeTopic(kind: WritingTopicKind): WritingTopic | null {
   return listWritingTopics()
-    .map(normalizeTopic)
-    .filter((topic) => (topic.kind ?? 'topic') === kind && !topic.known)
-    .sort((a, b) => (
-      a.familiarity - b.familiarity
-      || b.createdAt.localeCompare(a.createdAt)
-    ));
+    .filter((topic) => topic.kind === kind && !topic.known && topic.note.trim())
+    .sort((a, b) => a.familiarity - b.familiarity || b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 
-/** Lowest familiarity, ties broken by the newest note. Null when none left. */
-export function pickPracticeTopic(kind: WritingTopicKind): WritingTopic | null {
-  return listPracticeTopics(kind)[0] ?? null;
+/** Daily-style pick: the weakest grammar note plus the weakest topic note. */
+export function pickDailyPracticeTopics() {
+  return (['grammar', 'topic'] as const)
+    .map(pickPracticeTopic)
+    .filter((topic): topic is WritingTopic => Boolean(topic));
 }
 
-function historyFor(topicIds: string[]) {
+function recentRounds(topicIds: string[]) {
   return expressionRoundRepository
-    .listRecent(200)
+    .list()
     .filter((round) => round.completedAt && round.topicIds.some((id) => topicIds.includes(id)))
     .slice(0, HISTORY_ROUNDS);
 }
 
-/**
- * Generate a round for the given notes. The model sees each note plus the last
- * few rounds on those notes, so repeats are avoided and weak spots resurface.
- */
-export async function generateRound(options: {
-  topicIds: string[];
-  source: 'manual' | 'daily';
-}): Promise<ExpressionRound> {
-  const notes = options.topicIds
+async function generateRound(topicIds: string[], source: ExpressionRound['source']): Promise<ExpressionRound> {
+  const notes = topicIds
     .map((id) => getWritingTopicById(id))
-    .map((topic) => (topic ? normalizeTopic(topic) : null))
-    .filter((topic): topic is WritingTopic => Boolean(topic && topic.note.trim()));
-
+    .filter((topic): topic is WritingTopic => Boolean(topic?.note.trim()));
   if (notes.length === 0) {
-    throw new Error('The selected note is empty. Write something first.');
+    throw new AppError('The selected note is empty. Write something first.');
   }
 
-  const count = questionCount();
-  const prompt = createExpressionQuestionsPrompt({
+  const count = getSettings().expressionMaxQuestions;
+  const generated = await generateExpressionQuestions(createExpressionQuestionsPrompt({
     notes: notes.map((note) => ({ title: note.title, kind: note.kind, note: note.note })),
-    history: historyFor(notes.map((note) => note.id)),
+    history: recentRounds(notes.map((note) => note.id)),
     count,
-  });
+  }));
 
-  const generated = await generateExpressionQuestions(prompt);
-  const questions: ExpressionQuestion[] = generated.questions.slice(0, count).map((item) => ({
+  const questions = generated.questions.slice(0, count).map((item) => ({
     id: createId('expr-q'),
     chinese: item.chinese.trim(),
     reference: item.reference.trim(),
   }));
-
   if (questions.length === 0) {
     throw new Error('The model returned no questions.');
   }
@@ -107,64 +72,18 @@ export async function generateRound(options: {
     topicIds: notes.map((note) => note.id),
     topicTitles: notes.map((note) => note.title),
     topicKinds: notes.map((note) => note.kind),
-    source: options.source,
+    source,
     createdAt: new Date().toISOString(),
     questions,
   };
-
   expressionRoundRepository.save(round);
   return round;
 }
 
-/**
- * Older practice tasks stored a round but no quiz session (the UI used to render
- * the round directly). Rebuild the session on demand so those tasks stay usable.
- */
-export async function ensurePracticeSession(taskId: string) {
-  const { getLearningTask, attachRoundToTask, markLearningTaskReady } = await import('./taskService.js');
-  const task = getLearningTask(taskId);
-  if (!task || task.type !== 'expression') {
-    return null;
-  }
-
-  if (task.quizSessionId) {
-    return task;
-  }
-
-  const roundId = task.roundId;
-  const round = roundId ? expressionRoundRepository.getById(roundId) : null;
-  if (!round) {
-    return task;
-  }
-
-  const session = createQuizSession(
-    round.questions.map((question) => ({
-      id: question.id,
-      type: 'translation' as const,
-      word: question.reference,
-      sentence: question.chinese,
-      answer: question.reference,
-    })),
-    'expression_task',
-  );
-  session.expressionTopicIds = round.topicIds;
-  const { quizRepository } = await import('../db/repositories.js');
-  quizRepository.save(session);
-
-  attachRoundToTask(taskId, round.id, round.questions.length);
-  return markLearningTaskReady(taskId, {
-    questionCount: round.questions.length,
-    quizSessionId: session.id,
-  });
-}
-
-export async function runPracticeTask(taskId: string, topicIds: string[], source: 'manual' | 'daily') {
+async function runPracticeTask(taskId: string, topicIds: string[], source: ExpressionRound['source']) {
   try {
-    const round = await generateRound({ topicIds, source });
-    attachRoundToTask(taskId, round.id, round.questions.length);
-
-    // The practice runs through the same quiz session the rest of the app uses,
-    // so the card, judging, tutor chat and mistake handling are shared.
+    const round = await generateRound(topicIds, source);
+    attachRoundToTask(taskId, round.id);
     const session = createQuizSession(
       round.questions.map((question) => ({
         id: question.id,
@@ -174,42 +93,71 @@ export async function runPracticeTask(taskId: string, topicIds: string[], source
         answer: question.reference,
       })),
       'expression_task',
+      { expressionTopicIds: round.topicIds, expressionRoundId: round.id },
     );
-    session.expressionTopicIds = round.topicIds;
-    // createQuizSession already persisted the session; add the topic ids.
-    const { quizRepository } = await import('../db/repositories.js');
-    quizRepository.save(session);
-
-    markLearningTaskReady(taskId, { questionCount: round.questions.length, quizSessionId: session.id });
+    markLearningTaskReady(taskId, { quizSessionId: session.id, questionCount: session.questions.length });
   } catch (error) {
-    markLearningTaskFailed(taskId, error instanceof Error ? error.message : 'Question generation failed.');
+    markLearningTaskFailed(taskId, errorMessage(error, 'Question generation failed.'));
   }
 }
 
 /**
- * Finished expression session: bump familiarity for the drilled notes using the
- * same rules as before (90% below 8, perfect above 8, >16 marks the note known).
+ * Start a practice task: one note when `topicId` is given, otherwise the
+ * daily pick (weakest grammar + weakest topic note).
  */
-export function completeExpressionSession(session: {
-  expressionTopicIds?: string[];
-  answers: Array<{ isCorrect: boolean }>;
-}) {
-  const topicIds = session.expressionTopicIds ?? [];
-  if (topicIds.length === 0) {
+export function startExpressionTask(options: { topicId?: string; meta?: TaskMeta } = {}) {
+  let topicIds: string[];
+  if (options.topicId) {
+    const topic = getWritingTopicById(options.topicId);
+    if (!topic) {
+      throw new AppError('Note not found.', 404);
+    }
+    if (!topic.note.trim()) {
+      throw new AppError('This note is empty. Write something first.');
+    }
+    topicIds = [topic.id];
+  } else {
+    topicIds = pickDailyPracticeTopics().map((topic) => topic.id);
+    if (topicIds.length === 0) {
+      throw new AppError('Every note is already marked familiar.');
+    }
+  }
+
+  const task = createLearningTask('expression', options.meta);
+  void runPracticeTask(task.id, topicIds, options.topicId ? 'manual' : 'daily');
+  return task;
+}
+
+/** Store the verdicts on the round so later rounds can re-drill mistakes. */
+function recordRoundResults(session: QuizSession) {
+  const round = session.expressionRoundId ? expressionRoundRepository.getById(session.expressionRoundId) : null;
+  if (!round) {
     return;
   }
 
-  const total = session.answers.length;
-  const correct = session.answers.filter((answer) => answer.isCorrect).length;
-  const accuracy = total > 0 ? correct / total : 0;
+  const verdicts = new Map(session.answers.map((answer) => [answer.questionId, answer.isCorrect]));
+  expressionRoundRepository.save({
+    ...round,
+    completedAt: new Date().toISOString(),
+    questions: round.questions.map((question) => ({ ...question, isCorrect: verdicts.get(question.id) })),
+  });
+}
 
-  for (const id of topicIds) {
-    const raw = getWritingTopicById(id);
-    if (!raw) {
+/**
+ * Finished session: record the round's results and give +1 familiarity to
+ * each drilled note that passed.
+ */
+export function completeExpressionSession(session: QuizSession) {
+  recordRoundResults(session);
+  const total = session.answers.length;
+  const accuracy = total > 0 ? session.answers.filter((answer) => answer.isCorrect).length / total : 0;
+
+  for (const id of session.expressionTopicIds ?? []) {
+    const topic = getWritingTopicById(id);
+    if (!topic) {
       continue;
     }
 
-    const topic = normalizeTopic(raw);
     const required = topic.familiarity > HARD_PASS_FROM ? 1 : EASY_PASS_RATIO;
     if (accuracy + 1e-9 < required) {
       continue;

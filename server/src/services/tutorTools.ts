@@ -1,24 +1,20 @@
 import { z } from 'zod';
 import { createSearchWordPrompt } from '../prompts/searchWordPrompt.js';
-import type { AgentToolDefinition } from './openaiService.js';
-import { searchWord } from './openaiService.js';
-import { resolvePronunciation } from './commonPronunciationService.js';
+import { searchWord, type AgentToolDefinition } from './ai/llm.js';
 import { enqueueAutoImageGeneration } from './autoImageService.js';
+import { resolvePronunciation } from './dictionaryService.js';
 import {
   addListeningSentence,
   createListeningGroup,
+  findListeningGroupByName,
   getListeningGroupById,
   listListeningEntries,
   listListeningGroups,
   pickListeningEntries,
-  pickListeningEntriesByGroup,
 } from './listeningService.js';
-import { getSettings } from './settingsService.js';
-import {
-  createLearningTask,
-  listLearningTasks,
-  listMistakeEntries,
-} from './taskService.js';
+import { listMistakes } from './mistakeService.js';
+import { startListeningTask, startVocabularyTask } from './quizGenerationService.js';
+import { listLearningTasks } from './taskService.js';
 import {
   addWord,
   findWordByText,
@@ -26,16 +22,8 @@ import {
   listVocabulary,
   updateWordNote,
 } from './vocabularyService.js';
-import { processListeningTask, processVocabularyTask } from '../routes/vocabulary.js';
-import type {
-  ListeningEntry,
-  ListeningGroup,
-  VocabularyEntry,
-} from '../types/models.js';
-
-export interface TutorToolContext {
-  sessionId: string;
-}
+import { truncate } from '../utils/text.js';
+import type { ListeningEntry, ListeningGroup, SearchResult, VocabularyEntry } from '../types/models.js';
 
 interface ToolOutcome {
   /** Payload the model receives as the tool result. */
@@ -47,7 +35,7 @@ interface ToolOutcome {
 interface TutorTool {
   definition: AgentToolDefinition;
   label: string;
-  execute: (args: Record<string, unknown>, context: TutorToolContext) => Promise<ToolOutcome>;
+  execute: (args: Record<string, unknown>) => Promise<ToolOutcome>;
 }
 
 function parseArgs<T>(schema: z.ZodSchema<T>, args: Record<string, unknown>): T {
@@ -63,9 +51,10 @@ function parseArgs<T>(schema: z.ZodSchema<T>, args: Record<string, unknown>): T 
   return parsed.data;
 }
 
-function truncate(value: string, max: number) {
-  const trimmed = value.trim().replace(/\s+/g, ' ');
-  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}…`;
+/** Dictionary lookup with the bundled IPA preferred over the model's. */
+async function lookUp(text: string): Promise<SearchResult> {
+  const result = await searchWord(createSearchWordPrompt(text));
+  return { ...result, pronunciation: resolvePronunciation(result.text) ?? result.pronunciation };
 }
 
 function compactWord(entry: VocabularyEntry) {
@@ -95,11 +84,6 @@ function compactSentence(entry: ListeningEntry) {
   };
 }
 
-function findGroupByName(name: string): ListeningGroup | null {
-  const normalized = name.trim().toLowerCase();
-  return listListeningGroups().find((group) => group.name.trim().toLowerCase() === normalized) ?? null;
-}
-
 function resolveGroup(args: { groupId?: string; groupName?: string }): ListeningGroup | null {
   if (args.groupId) {
     const group = getListeningGroupById(args.groupId);
@@ -110,15 +94,10 @@ function resolveGroup(args: { groupId?: string; groupName?: string }): Listening
   }
 
   if (args.groupName) {
-    return findGroupByName(args.groupName);
+    return findListeningGroupByName(args.groupName);
   }
 
   return null;
-}
-
-function clampQuestionCount(value: number | undefined, fallback: number) {
-  const base = Number.isFinite(value) ? Number(value) : fallback;
-  return Math.min(50, Math.max(1, Math.round(base)));
 }
 
 const listVocabularySchema = z.object({
@@ -185,20 +164,6 @@ const listTasksSchema = z.object({
 
 const listMistakesSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
-});
-
-const rememberSchema = z.object({
-  content: z.string().trim().min(1).max(1000),
-  kind: z.enum(['note', 'preference', 'goal', 'progress']).optional(),
-});
-
-const listMemoriesSchema = z.object({
-  query: z.string().trim().max(300).optional(),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
-});
-
-const forgetMemorySchema = z.object({
-  id: z.string().trim().min(1),
 });
 
 const tools: Record<string, TutorTool> = {
@@ -310,8 +275,7 @@ const tools: Record<string, TutorTool> = {
     },
     async execute(rawArgs) {
       const args = parseArgs(lookupWordSchema, rawArgs);
-      const result = await searchWord(createSearchWordPrompt(args.text));
-      result.pronunciation = resolvePronunciation(result.text) ?? result.pronunciation;
+      const result = await lookUp(args.text);
       return {
         result,
         summary: result.found ? `${result.text} — ${result.meanings.length} meaning(s)` : `"${args.text}" was not found`,
@@ -343,8 +307,7 @@ const tools: Record<string, TutorTool> = {
         };
       }
 
-      const result = await searchWord(createSearchWordPrompt(args.text));
-      result.pronunciation = resolvePronunciation(result.text) ?? result.pronunciation;
+      const result = await lookUp(args.text);
       if (!result.found) {
         return {
           result: {
@@ -554,25 +517,12 @@ const tools: Record<string, TutorTool> = {
     },
     async execute(rawArgs) {
       const args = parseArgs(generateQuizSchema, rawArgs);
-      const settings = getSettings();
 
       if (args.kind === 'vocabulary') {
-        const available = listVocabulary().filter((entry) => !entry.known);
-        if (available.length === 0) {
-          throw new Error('No vocabulary available for a quiz. Add some words first.');
-        }
-
-        const count = clampQuestionCount(args.questionCount, settings.quizMaxQuestions?.vocabulary ?? 10);
-        const task = createLearningTask('vocabulary');
-        void processVocabularyTask(task.id, count);
+        const task = startVocabularyTask({ questionCount: args.questionCount });
         return {
-          result: {
-            taskId: task.id,
-            kind: 'vocabulary',
-            status: task.status,
-            questionCount: Math.min(count, available.length),
-          },
-          summary: `Started a ${Math.min(count, available.length)}-question vocabulary quiz`,
+          result: { taskId: task.id, kind: 'vocabulary', status: task.status },
+          summary: 'Started a vocabulary quiz',
         };
       }
 
@@ -581,29 +531,16 @@ const tools: Record<string, TutorTool> = {
         throw new Error(`No listening group named "${args.groupName}".`);
       }
 
-      const available = group
-        ? pickListeningEntriesByGroup(group.id)
-        : pickListeningEntries(listListeningEntries());
-      if (available.length === 0) {
-        throw new Error('No listening sentences available for a quiz in that scope.');
-      }
-
-      const count = clampQuestionCount(args.questionCount, settings.quizMaxQuestions?.listening ?? 10);
-      const task = createLearningTask(
-        'listening',
-        group ? { groupId: group.id, groupName: group.name } : undefined,
-      );
-      void processListeningTask(task.id, group?.id, count);
-
+      const task = startListeningTask({ group, questionCount: args.questionCount });
       return {
         result: {
           taskId: task.id,
           kind: 'listening',
           status: task.status,
-          questionCount: Math.min(count, available.length),
+          availableSentences: pickListeningEntries(group?.id, 50).length,
           group: group ? { id: group.id, name: group.name } : null,
         },
-        summary: `Started a ${Math.min(count, available.length)}-question listening quiz${group ? ` on ${group.name}` : ''}`,
+        summary: `Started a listening quiz${group ? ` on ${group.name}` : ''}`,
       };
     },
   },
@@ -659,7 +596,7 @@ const tools: Record<string, TutorTool> = {
     async execute(rawArgs) {
       const args = parseArgs(listMistakesSchema, rawArgs);
       const limit = args.limit ?? 20;
-      const all = listMistakeEntries();
+      const all = listMistakes();
       const mistakes = all.slice(0, limit).map((entry) => ({
         id: entry.id,
         type: entry.type,

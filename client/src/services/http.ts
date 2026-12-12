@@ -11,10 +11,6 @@ export function setStoredAccessToken(token: string) {
   window.localStorage.setItem(ACCESS_TOKEN_KEY, token);
 }
 
-export function clearStoredAccessToken() {
-  window.localStorage.removeItem(ACCESS_TOKEN_KEY);
-}
-
 export const http = axios.create({
   baseURL: '/api',
 });

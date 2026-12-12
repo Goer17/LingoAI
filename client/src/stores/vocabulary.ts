@@ -1,23 +1,12 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { api } from '@/services/api';
-import { getAudioUrl } from '@/utils/audioCache';
-import type {
-  LearningTask,
-  ListeningEntry,
-  ListeningGroup,
-  MistakeEntry,
-  QuizSession,
-  SearchResult,
-  VocabularyEntry,
-} from '@/types/models';
+import { getSpeechUrl } from '@/utils/audio';
+import { runOptimisticChat } from '@/utils/chat';
+import { useExampleImagesStore } from '@/stores/exampleImages';
+import type { SearchResult, VocabularyEntry } from '@/types/models';
 
-interface ExampleImageState {
-  url: string;
-  loading: boolean;
-  error: string;
-}
-
+/** Vocabulary notebook: search, saved words, notes, word chat and audio. */
 export const useVocabularyStore = defineStore('vocabulary', () => {
   const items = ref<VocabularyEntry[]>([]);
   const selectedId = ref('');
@@ -25,193 +14,20 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
   const loading = ref(false);
   const searching = ref(false);
   const savingWord = ref(false);
-  const quizSession = ref<QuizSession | null>(null);
-  const tasks = ref<LearningTask[]>([]);
-  const mistakes = ref<MistakeEntry[]>([]);
-  const tasksLoading = ref(false);
-  const listeningItems = ref<ListeningEntry[]>([]);
-  const listeningLoading = ref(false);
-  const selectedListeningId = ref('');
-  const listeningGroups = ref<ListeningGroup[]>([]);
-  const selectedListeningGroupId = ref('');
 
   const selectedWord = computed(() => items.value.find((item) => item.id === selectedId.value) ?? null);
-  const selectedListening = computed(() => (
-    listeningItems.value.find((item) => item.id === selectedListeningId.value) ?? null
-  ));
 
-  function updateWord(id: string, updater: (entry: VocabularyEntry) => VocabularyEntry) {
-    items.value = items.value.map((item) => (item.id === id ? updater(item) : item));
+  function replaceWord(entry: VocabularyEntry) {
+    items.value = items.value.map((item) => (item.id === entry.id ? entry : item));
   }
 
-  // ---------------------------------------------------------------------------
-  // Example-sentence image state (shared, survives page navigation).
-  // A sentence is keyed by its text; state is seeded optimistically when a new
-  // word is saved with Auto Generation enabled and resolved by polling the
-  // server's check-image endpoint (images render as soon as the background job
-  // finishes, even across page switches). Manual generation uses the same map.
-  // ---------------------------------------------------------------------------
-  const exampleImages = ref<Record<string, ExampleImageState>>({});
-  const MAX_EXAMPLE_IMAGE_POLL_MS = 3 * 60 * 1000;
-  const pendingSince = new Map<string, number>();
-  let exampleImagePollTimer: ReturnType<typeof setInterval> | null = null;
-
-  function exampleImageState(example: string) {
-    return exampleImages.value[example] ?? null;
+  function updateWord(id: string, update: (entry: VocabularyEntry) => VocabularyEntry) {
+    items.value = items.value.map((item) => (item.id === id ? update(item) : item));
   }
 
-  function exampleImageUrl(example: string) {
-    return exampleImages.value[example]?.url ?? '';
-  }
-
-  function isExampleImageLoading(example: string) {
-    return Boolean(exampleImages.value[example]?.loading);
-  }
-
-  function exampleImageError(example: string) {
-    return exampleImages.value[example]?.error ?? '';
-  }
-
-  function exampleImageLabel(example: string) {
-    const state = exampleImages.value[example];
-    if (!state) {
-      return 'Generate image';
-    }
-    if (state.loading) {
-      return 'Generating...';
-    }
-    return state.url ? 'Image ready' : 'Generate image';
-  }
-
-  function exampleImageButtonTitle(example: string) {
-    const state = exampleImages.value[example];
-    if (state?.loading) {
-      return 'Generating...';
-    }
-    return state?.url ? 'Regenerate image' : 'Generate an image for this sentence';
-  }
-
-  async function generateExampleImage(example: string, word?: string, force = false) {
-    const current = exampleImages.value[example];
-    if (current?.loading) {
-      return;
-    }
-
-    exampleImages.value[example] = {
-      url: current?.url ?? '',
-      loading: true,
-      error: '',
-    };
-    startExampleImagePolling();
-
-    try {
-      const result = await api.generateSentenceImage(example, word, force);
-      exampleImages.value[example] = {
-        url: result.imageUrl,
-        loading: false,
-        error: '',
-      };
-    } catch (err) {
-      exampleImages.value[example] = {
-        url: current?.url ?? '',
-        loading: false,
-        error: err instanceof Error ? err.message : 'Image generation failed.',
-      };
-    }
-  }
-
-  /**
-   * Mark the given example sentences as generating. Used when a new word is
-   * saved with Auto Generation enabled and the server enqueues the images in
-   * the background: the UI immediately shows "Generating..." and polling picks
-   * up the finished image without any user action.
-   */
-  function markExampleImagesLoading(sentences: string[]) {
-    let marked = false;
-    for (const sentence of sentences) {
-      const existing = exampleImages.value[sentence];
-      if (existing?.url && !existing.loading) {
-        continue;
-      }
-      exampleImages.value[sentence] = {
-        url: existing?.url ?? '',
-        loading: true,
-        error: '',
-      };
-      marked = true;
-    }
-    if (marked) {
-      startExampleImagePolling();
-    }
-  }
-
-  /**
-   * Ask the server whether an image exists for the sentence and adopt it. Used
-   * when a word detail card is (re)opened so cached images show up.
-   */
-  async function checkExampleImage(example: string) {
-    try {
-      const { imageUrl } = await api.checkSentenceImage(example);
-      if (imageUrl) {
-        exampleImages.value[example] = { url: imageUrl, loading: false, error: '' };
-        return imageUrl;
-      }
-    } catch {
-      // Ignore check failures; the user can still generate manually.
-    }
-    return null;
-  }
-
-  function startExampleImagePolling() {
-    if (exampleImagePollTimer) {
-      return;
-    }
-    exampleImagePollTimer = setInterval(() => {
-      void pollExampleImages();
-    }, 3000);
-  }
-
-  function stopExampleImagePolling() {
-    if (exampleImagePollTimer) {
-      clearInterval(exampleImagePollTimer);
-      exampleImagePollTimer = null;
-    }
-  }
-
-  async function pollExampleImages() {
-    const now = Date.now();
-    let hasPending = false;
-    for (const [sentence, state] of Object.entries(exampleImages.value)) {
-      if (!state.loading || state.url) {
-        pendingSince.delete(sentence);
-        continue;
-      }
-
-      const since = pendingSince.get(sentence) ?? now;
-      pendingSince.set(sentence, since);
-      if (now - since > MAX_EXAMPLE_IMAGE_POLL_MS) {
-        // Background generation did not finish in time (failed/lost job). Fall
-        // back to idle so the user can generate manually.
-        exampleImages.value[sentence] = { url: '', loading: false, error: '' };
-        pendingSince.delete(sentence);
-        continue;
-      }
-
-      hasPending = true;
-      try {
-        const { imageUrl } = await api.checkSentenceImage(sentence);
-        if (imageUrl) {
-          exampleImages.value[sentence] = { url: imageUrl, loading: false, error: '' };
-          pendingSince.delete(sentence);
-        }
-      } catch {
-        // Transient failure: keep the loading state, retry on the next tick.
-      }
-    }
-
-    if (!hasPending) {
-      stopExampleImagePolling();
-    }
+  /** Replace the whole list (e.g. with the familiarity updates of a finished quiz). */
+  function setItems(entries: VocabularyEntry[]) {
+    items.value = entries;
   }
 
   async function fetchVocabulary() {
@@ -228,26 +44,22 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
 
   async function selectWord(id: string) {
     selectedId.value = id;
-    const entry = await api.getWord(id);
-    items.value = items.value.map((item) => (item.id === entry.id ? entry : item));
+    replaceWord(await api.getWord(id));
   }
 
   async function searchWord(query: string) {
     searching.value = true;
     try {
       searchResult.value = await api.searchWord(query);
-      // Warm up TTS cache after a successful search. Do not block UI on this request.
-      void getAudioUrl(searchResult.value.ttsText).catch(() => undefined);
+      // Warm the pronunciation in the background.
+      void getSpeechUrl(searchResult.value.ttsText).catch(() => undefined);
     } finally {
       searching.value = false;
     }
   }
 
   async function saveWord() {
-    if (!searchResult.value) {
-      throw new Error('No search result available.');
-    }
-    if (!searchResult.value.found) {
+    if (!searchResult.value?.found) {
       throw new Error('Cannot save because the word was not found.');
     }
 
@@ -256,11 +68,9 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
       const data = await api.saveWord(searchResult.value);
       items.value = await api.getVocabulary();
       selectedId.value = data.entry.id;
-      // New word saved with Auto Generation enabled: the server queues the
-      // example-sentence images in the background. Surface it immediately as
-      // "Generating..." so the detail panel doesn't fall back to idle.
+      // Auto Generation queued the example images: show them as generating.
       if (data.created && data.pendingImages.length > 0) {
-        markExampleImagesLoading(data.pendingImages);
+        useExampleImagesStore().markLoading(data.pendingImages);
       }
       return data;
     } finally {
@@ -268,82 +78,30 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     }
   }
 
-  async function updateNote(note: string) {
-    if (!selectedId.value) {
-      return;
-    }
-
-    const entry = await api.updateNote(selectedId.value, note);
-    items.value = items.value.map((item) => (item.id === entry.id ? entry : item));
+  async function saveNote(id: string, note: string) {
+    const entry = await api.updateWordNote(id, note);
+    replaceWord(entry);
+    return entry;
   }
 
   async function sendChatMessage(message: string) {
-    if (!selectedId.value) {
+    const wordId = selectedId.value;
+    if (!wordId) {
       throw new Error('No word selected.');
     }
 
-    const userMessageId = createClientMessageId('chat-user');
-    const assistantMessageId = createClientMessageId('chat-assistant');
-    const now = new Date().toISOString();
-    const currentWordId = selectedId.value;
-
-    updateWord(currentWordId, (entry) => ({
-      ...entry,
-      updatedAt: now,
-      chatHistory: [
-        ...entry.chatHistory,
-        {
-          id: userMessageId,
-          role: 'user',
-          content: message,
-          createdAt: now,
-        },
-        {
-          id: assistantMessageId,
-          role: 'assistant',
-          content: '',
-          createdAt: now,
-        },
-      ],
-    }));
-
-    try {
-      const reply = await api.streamWordChat(currentWordId, message, (chunk) => {
-        updateWord(currentWordId, (entry) => ({
-          ...entry,
-          chatHistory: entry.chatHistory.map((item) => (
-            item.id === assistantMessageId
-              ? { ...item, content: item.content + chunk }
-              : item
-          )),
-          updatedAt: new Date().toISOString(),
-        }));
-      });
-
-      return reply;
-    } catch (error) {
-      updateWord(currentWordId, (entry) => ({
-        ...entry,
-        chatHistory: entry.chatHistory.map((item) => (
-          item.id === assistantMessageId
-            ? { ...item, content: error instanceof Error ? error.message : 'Chat failed.' }
-            : item
-        )),
-        updatedAt: new Date().toISOString(),
-      }));
-
-      throw error;
-    }
+    await runOptimisticChat(
+      (update) => updateWord(wordId, (entry) => ({ ...entry, chatHistory: update(entry.chatHistory) })),
+      message,
+      (onDelta) => api.streamWordChat(wordId, message, onDelta),
+    );
   }
 
   async function clearChatHistory() {
     if (!selectedId.value) {
       throw new Error('No word selected.');
     }
-
-    const entry = await api.clearWordChat(selectedId.value);
-    items.value = items.value.map((item) => (item.id === entry.id ? entry : item));
-    return entry;
+    replaceWord(await api.clearWordChat(selectedId.value));
   }
 
   async function deleteWord(id: string) {
@@ -354,286 +112,11 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     }
   }
 
-  async function generateQuiz() {
-    quizSession.value = await api.generateQuiz();
-    return quizSession.value;
-  }
-
-  async function fetchTasks() {
-    tasksLoading.value = true;
-    try {
-      const data = await api.getTasks();
-      tasks.value = data.tasks;
-      mistakes.value = data.mistakes;
-    } finally {
-      tasksLoading.value = false;
-    }
-  }
-
-  async function createVocabularyTask() {
-    const task = await api.createVocabularyTask();
-    tasks.value = [task, ...tasks.value.filter((item) => item.id !== task.id)];
-    return task;
-  }
-
-  async function startTask(taskId: string) {
-    const data = await api.startTask(taskId);
-    return data.sessionId;
-  }
-
-  async function clearTask(taskId: string) {
-    await api.clearTask(taskId);
-    tasks.value = tasks.value.filter((item) => item.id !== taskId);
-  }
-
-  async function retryTask(taskId: string) {
-    const task = await api.retryTask(taskId);
-    tasks.value = tasks.value.map((item) => (item.id === task.id ? task : item));
-    return task;
-  }
-
-  async function startMistakeReview() {
-    const data = await api.startMistakeReview();
-    return data.sessionId;
-  }
-
-  async function fetchListening() {
-    listeningLoading.value = true;
-    try {
-      const groupId = selectedListeningGroupId.value || undefined;
-      listeningItems.value = await api.getListening(groupId);
-      if (!selectedListeningId.value && listeningItems.value.length > 0) {
-        selectedListeningId.value = listeningItems.value[0].id;
-      }
-    } finally {
-      listeningLoading.value = false;
-    }
-  }
-
-  async function fetchListeningGroups() {
-    listeningGroups.value = await api.getListeningGroups();
-    if (!selectedListeningGroupId.value && listeningGroups.value.length > 0) {
-      selectedListeningGroupId.value = listeningGroups.value[0].id;
-    }
-  }
-
-  async function createListeningGroup(name: string) {
-    const data = await api.createListeningGroup(name);
-    listeningGroups.value = await api.getListeningGroups();
-    if (data.created) {
-      selectedListeningGroupId.value = data.group.id;
-      await fetchListening();
-    }
-    return data;
-  }
-
-  async function deleteListeningGroup(id: string) {
-    await api.deleteListeningGroup(id);
-    listeningGroups.value = await api.getListeningGroups();
-    if (selectedListeningGroupId.value === id) {
-      selectedListeningGroupId.value = listeningGroups.value[0]?.id ?? '';
-      await fetchListening();
-    }
-  }
-
-  function selectListeningGroup(id: string) {
-    selectedListeningGroupId.value = id;
-    fetchListening();
-  }
-
-  async function addListeningSentence(sentence: string) {
-    const groupId = selectedListeningGroupId.value || undefined;
-    const data = await api.addListeningSentence(sentence, groupId);
-    listeningItems.value = await api.getListening(groupId);
-    selectedListeningId.value = data.entry.id;
-    return data;
-  }
-
-  async function deleteListeningSentence(id: string) {
-    await api.deleteListeningSentence(id);
-    listeningItems.value = listeningItems.value.filter((item) => item.id !== id);
-    if (selectedListeningId.value === id) {
-      selectedListeningId.value = listeningItems.value[0]?.id ?? '';
-    }
-  }
-
-  async function createListeningTask() {
-    const task = await api.createListeningTask();
-    tasks.value = [task, ...tasks.value.filter((item) => item.id !== task.id)];
-    return task;
-  }
-
-  async function createListeningTaskForGroup(groupId: string) {
-    const task = await api.createListeningTaskForGroup(groupId);
-    tasks.value = [task, ...tasks.value.filter((item) => item.id !== task.id)];
-    return task;
-  }
-
-  async function ensureWordAudio(id: string) {
-    const data = await api.ensureWordAudio(id);
-    updateWord(id, (entry) => ({
-      ...entry,
-      audioFile: data.audioFile,
-      updatedAt: new Date().toISOString(),
-    }));
-    return data.audioUrl;
-  }
-
-  async function ensureListeningAudio(id: string) {
-    const data = await api.ensureListeningAudio(id);
-    listeningItems.value = listeningItems.value.map((item) => (
-      item.id === id
-        ? { ...item, audioFile: data.audioFile, updatedAt: new Date().toISOString() }
-        : item
-    ));
-    return data.audioUrl;
-  }
-
-  function selectListening(id: string) {
-    selectedListeningId.value = id;
-  }
-
-  function updateListening(id: string, updater: (entry: ListeningEntry) => ListeningEntry) {
-    listeningItems.value = listeningItems.value.map((item) => (item.id === id ? updater(item) : item));
-  }
-
-  async function updateListeningNote(note: string) {
-    if (!selectedListeningId.value) {
-      return;
-    }
-
-    const entry = await api.updateListeningNote(selectedListeningId.value, note);
-    updateListening(entry.id, () => entry);
-  }
-
-  async function sendListeningChatMessage(message: string) {
-    if (!selectedListeningId.value) {
-      throw new Error('No sentence selected.');
-    }
-
-    const userMessageId = createClientMessageId('listen-chat-user');
-    const assistantMessageId = createClientMessageId('listen-chat-assistant');
-    const now = new Date().toISOString();
-    const currentSentenceId = selectedListeningId.value;
-
-    updateListening(currentSentenceId, (entry) => ({
-      ...entry,
-      updatedAt: now,
-      chatHistory: [
-        ...entry.chatHistory,
-        {
-          id: userMessageId,
-          role: 'user',
-          content: message,
-          createdAt: now,
-        },
-        {
-          id: assistantMessageId,
-          role: 'assistant',
-          content: '',
-          createdAt: now,
-        },
-      ],
-    }));
-
-    try {
-      const reply = await api.streamListeningChat(currentSentenceId, message, (chunk) => {
-        updateListening(currentSentenceId, (entry) => ({
-          ...entry,
-          chatHistory: entry.chatHistory.map((item) => (
-            item.id === assistantMessageId
-              ? { ...item, content: item.content + chunk }
-              : item
-          )),
-          updatedAt: new Date().toISOString(),
-        }));
-      });
-
-      return reply;
-    } catch (error) {
-      updateListening(currentSentenceId, (entry) => ({
-        ...entry,
-        chatHistory: entry.chatHistory.map((item) => (
-          item.id === assistantMessageId
-            ? { ...item, content: error instanceof Error ? error.message : 'Chat failed.' }
-            : item
-        )),
-        updatedAt: new Date().toISOString(),
-      }));
-
-      throw error;
-    }
-  }
-
-  async function clearListeningChatHistory() {
-    if (!selectedListeningId.value) {
-      throw new Error('No sentence selected.');
-    }
-
-    const entry = await api.clearListeningChat(selectedListeningId.value);
-    updateListening(entry.id, () => entry);
-    return entry;
-  }
-
-  async function loadQuiz(id: string) {
-    quizSession.value = await api.getQuiz(id);
-  }
-
-  function setQuizSession(session: QuizSession) {
-    quizSession.value = session;
-  }
-
-  function setQuizQuestionImage(questionId: string, imageUrl: string) {
-    if (!quizSession.value) {
-      return;
-    }
-
-    quizSession.value = {
-      ...quizSession.value,
-      questions: quizSession.value.questions.map((question) => (
-        question.id === questionId ? { ...question, imageUrl } : question
-      )),
-    };
-  }
-
-  async function saveWordNoteById(id: string, note: string) {
-    const entry = await api.updateNote(id, note);
-    items.value = items.value.map((item) => (item.id === entry.id ? entry : item));
-    return entry;
-  }
-
-  async function saveListeningNoteById(id: string, note: string) {
-    const entry = await api.updateListeningNote(id, note);
-    listeningItems.value = listeningItems.value.map((item) => (item.id === entry.id ? entry : item));
-    return entry;
-  }
-
-  /** Rewrite the selected sentence; the server drops its stale audio file. */
-  async function updateListeningSentenceText(text: string) {
-    const current = selectedListening.value;
-    if (!current) {
-      throw new Error('No sentence selected.');
-    }
-
-    const entry = await api.updateListeningSentence(current.id, text);
-    listeningItems.value = listeningItems.value.map((item) => (item.id === entry.id ? entry : item));
-    return entry;
-  }
-
-  async function submitQuizAnswer(questionId: string, response: string) {
-    if (!quizSession.value) {
-      throw new Error('No quiz session loaded.');
-    }
-
-    const data = await api.submitQuizAnswer(quizSession.value.id, questionId, response);
-    quizSession.value = data.session;
-    if (data.vocabulary) {
-      items.value = data.vocabulary;
-    }
-    if (data.listening) {
-      listeningItems.value = data.listening;
-    }
-    return data;
+  /** Pronunciation URL: stored clip → bundled recording → TTS (decided by the server). */
+  async function wordAudioUrl(id: string, force = false) {
+    const { audioUrl, audioFile } = await api.wordAudio(id, force);
+    updateWord(id, (entry) => ({ ...entry, audioFile: audioFile ?? undefined }));
+    return audioUrl;
   }
 
   return {
@@ -644,70 +127,15 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     loading,
     searching,
     savingWord,
-    quizSession,
-    tasks,
-    mistakes,
-    tasksLoading,
-    listeningItems,
-    listeningLoading,
-    selectedListeningId,
-    selectedListening,
-    listeningGroups,
-    selectedListeningGroupId,
+    setItems,
     fetchVocabulary,
     selectWord,
     searchWord,
     saveWord,
-    updateNote,
+    saveNote,
     sendChatMessage,
     clearChatHistory,
     deleteWord,
-    generateQuiz,
-    fetchTasks,
-    createVocabularyTask,
-    createListeningTask,
-    createListeningTaskForGroup,
-    fetchListeningGroups,
-    createListeningGroup,
-    deleteListeningGroup,
-    selectListeningGroup,
-    ensureWordAudio,
-    ensureListeningAudio,
-    selectListening,
-    updateListeningNote,
-    sendListeningChatMessage,
-    clearListeningChatHistory,
-    startTask,
-    clearTask,
-    retryTask,
-    startMistakeReview,
-    fetchListening,
-    addListeningSentence,
-    deleteListeningSentence,
-    loadQuiz,
-    setQuizSession,
-    setQuizQuestionImage,
-    saveWordNoteById,
-    saveListeningNoteById,
-    updateListeningSentenceText,
-    submitQuizAnswer,
-    exampleImageState,
-    exampleImageUrl,
-    isExampleImageLoading,
-    exampleImageError,
-    exampleImageLabel,
-    exampleImageButtonTitle,
-    generateExampleImage,
-    markExampleImagesLoading,
-    checkExampleImage,
-    startExampleImagePolling,
+    wordAudioUrl,
   };
 });
-
-function createClientMessageId(prefix: string) {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}-${crypto.randomUUID()}`;
-  }
-
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}

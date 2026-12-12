@@ -57,7 +57,6 @@ const suggestions = ref<string[]>([]);
 const showSuggestions = ref(false);
 const activeIndex = ref(-1);
 const suggestionsBox = ref<HTMLDivElement | null>(null);
-const suggestionEls = ref<HTMLElement[]>([]);
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 let requestSeq = 0;
 
@@ -128,19 +127,9 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 function scrollActiveIntoView() {
-  const box = suggestionsBox.value;
-  const el = suggestionEls.value[activeIndex.value];
-  if (!box || !el) {
-    return;
-  }
-
-  const top = el.offsetTop - box.clientTop;
-  const bottom = top + el.offsetHeight;
-  if (top < box.scrollTop) {
-    box.scrollTop = top;
-  } else if (bottom > box.scrollTop + box.clientHeight) {
-    box.scrollTop = bottom - box.clientHeight;
-  }
+  suggestionsBox.value
+    ?.querySelector<HTMLElement>(`#suggestion-${activeIndex.value}`)
+    ?.scrollIntoView({ block: 'nearest' });
 }
 
 function selectSuggestion(word: string) {

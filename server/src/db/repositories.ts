@@ -1,393 +1,173 @@
 import { createId } from '../utils/id.js';
 import { db } from './database.js';
-import type { LearningTask, ListeningEntry, ListeningGroup, MistakeEntry, QuizSession, ReadingArticle, ReadingCategory, ReadingMark, SentenceImage, Settings, SettingsModelCategory, TutorMemory, TutorMessage, TutorSession, VocabularyEntry, WritingTopic } from '../types/models.js';
+import type {
+  ExpressionRound,
+  LearningTask,
+  ListeningEntry,
+  ListeningGroup,
+  MistakeEntry,
+  QuizSession,
+  ReadingArticle,
+  ReadingCategory,
+  ReadingMark,
+  SentenceImage,
+  Settings,
+  TutorMessage,
+  TutorSession,
+  VocabularyEntry,
+  WritingTopic,
+} from '../types/models.js';
 
-function parseJson<T>(value: string): T {
-  return JSON.parse(value) as T;
+type SqlValue = string | number | null;
+type PayloadRow = { payload_json: string };
+
+function parseRows<T>(rows: unknown[]): T[] {
+  return (rows as PayloadRow[]).map((row) => JSON.parse(row.payload_json) as T);
 }
 
-/** Sort entries so known ones always sink to the end, then by familiarity
- *  ascending and newest first (matches the SQL ORDER BY used before). */
+function parseRow<T>(row: unknown): T | null {
+  return row ? JSON.parse((row as PayloadRow).payload_json) as T : null;
+}
+
+/**
+ * Repository for a table that stores the whole object in `payload_json` and
+ * mirrors a few fields into indexed columns. `columns` maps column names to
+ * the value derived from the object; `orderBy` is the default list order.
+ */
+function payloadRepository<T extends { id: string }>(
+  table: string,
+  columns: Record<string, (item: T) => SqlValue>,
+  orderBy: string,
+) {
+  const names = Object.keys(columns);
+  const upsert = db.prepare(`
+    INSERT INTO ${table} (id, ${names.join(', ')}, payload_json)
+    VALUES (?, ${names.map(() => '?').join(', ')}, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      ${[...names, 'payload_json'].map((name) => `${name} = excluded.${name}`).join(',\n      ')}
+  `);
+  const selectAll = db.prepare(`SELECT payload_json FROM ${table} ORDER BY ${orderBy}`);
+  const selectById = db.prepare(`SELECT payload_json FROM ${table} WHERE id = ?`);
+  const deleteById = db.prepare(`DELETE FROM ${table} WHERE id = ?`);
+
+  return {
+    list(): T[] {
+      return parseRows<T>(selectAll.all());
+    },
+    getById(id: string): T | null {
+      return parseRow<T>(selectById.get(id));
+    },
+    /** First row whose `column` equals `value` (column must be a known name). */
+    findBy(column: string, value: SqlValue): T | null {
+      return parseRow<T>(db.prepare(`SELECT payload_json FROM ${table} WHERE ${column} = ?`).get(value));
+    },
+    listBy(column: string, value: SqlValue): T[] {
+      return parseRows<T>(db.prepare(`SELECT payload_json FROM ${table} WHERE ${column} = ? ORDER BY ${orderBy}`).all(value));
+    },
+    save(item: T) {
+      upsert.run(item.id, ...names.map((name) => columns[name](item)), JSON.stringify(item));
+    },
+    remove(id: string) {
+      deleteById.run(id);
+    },
+    removeBy(column: string, value: SqlValue) {
+      db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).run(value);
+    },
+  };
+}
+
+/** Known entries always sink to the end, then familiarity ascending, newest first. */
 function compareFamiliarity<T extends { known?: boolean; familiarity: number; createdAt: string }>(a: T, b: T) {
   return Number(Boolean(a.known)) - Number(Boolean(b.known))
     || a.familiarity - b.familiarity
     || b.createdAt.localeCompare(a.createdAt);
 }
 
-/**
- * Normalize a stored model category into `{ entries, activeIds }`.
- * Handles the legacy single-selection format (`activeId`) that older
- * installs may still have in `payload_json`, and drops ids that no longer
- * match any entry.
- */
-function normalizeModelCategory(raw: unknown): SettingsModelCategory {
-  if (!raw || typeof raw !== 'object') {
-    return { entries: [], activeIds: [] };
-  }
-  const obj = raw as Partial<SettingsModelCategory> & { activeId?: unknown };
-  const entries = Array.isArray(obj.entries) ? obj.entries : [];
-  const knownIds = new Set(entries.map((entry) => entry.id));
-
-  let activeIds: string[] = [];
-  if (Array.isArray(obj.activeIds)) {
-    activeIds = [...new Set(obj.activeIds.filter((id): id is string => typeof id === 'string' && knownIds.has(id)))];
-  } else if (typeof obj.activeId === 'string' && knownIds.has(obj.activeId)) {
-    activeIds = [obj.activeId];
-  }
-
-  return { entries, activeIds };
-}
+// ---------------------------------------------------------------------------
+// Settings & metadata
+// ---------------------------------------------------------------------------
 
 export const settingsRepository = {
-  get(): Settings | null {
-    const row = db.prepare(`
-      SELECT payload_json, updated_at
-      FROM settings
-      WHERE id = 1
-    `).get() as {
-      payload_json: string;
-      updated_at: string | null;
-    } | undefined;
-
+  /** Raw stored settings; `settingsService.getSettings()` fills defaults. */
+  get(): Partial<Settings> | null {
+    const row = db.prepare('SELECT payload_json FROM settings WHERE id = 1').get() as PayloadRow | undefined;
     if (!row) {
       return null;
     }
-
-    let parsed: Partial<Settings>;
     try {
-      parsed = row.payload_json ? (JSON.parse(row.payload_json) as Partial<Settings>) : {};
+      return JSON.parse(row.payload_json || '{}') as Partial<Settings>;
     } catch {
-      parsed = {};
+      return {};
     }
-
-    return {
-      ...parsed,
-      models: {
-        language: normalizeModelCategory(parsed.models?.language),
-        audio: normalizeModelCategory(parsed.models?.audio),
-        image: normalizeModelCategory(parsed.models?.image),
-      },
-      updatedAt: row.updated_at,
-    };
   },
 
-  upsert(settings: Settings) {
+  save(settings: Settings) {
     db.prepare(`
-      INSERT INTO settings (id, base_url, api_key, language_model, audio_model, image_model, payload_json, updated_at)
-      VALUES (1, '', '', '', '', '', ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        payload_json = excluded.payload_json,
-        updated_at = excluded.updated_at
-    `).run(
-      JSON.stringify(settings),
-      settings.updatedAt,
-    );
+      INSERT INTO settings (id, payload_json, updated_at) VALUES (1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at
+    `).run(JSON.stringify(settings), settings.updatedAt);
   },
 };
 
 export const metaRepository = {
   get(key: string): string | null {
-    const row = db.prepare(`
-      SELECT value
-      FROM app_meta
-      WHERE key = ?
-    `).get(key) as { value: string } | undefined;
-
+    const row = db.prepare('SELECT value FROM app_meta WHERE key = ?').get(key) as { value: string } | undefined;
     return row?.value ?? null;
   },
 
   set(key: string, value: string) {
     db.prepare(`
-      INSERT INTO app_meta (key, value)
-      VALUES (?, ?)
-      ON CONFLICT(key) DO UPDATE SET
-        value = excluded.value
+      INSERT INTO app_meta (key, value) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `).run(key, value);
   },
 };
 
+// ---------------------------------------------------------------------------
+// Vocabulary & listening
+// ---------------------------------------------------------------------------
+
+const vocabularyTable = payloadRepository<VocabularyEntry>('vocabulary_entries', {
+  text: (entry) => entry.text,
+  normalized_text: (entry) => entry.text.trim().toLowerCase(),
+  type: (entry) => entry.type,
+  familiarity: (entry) => entry.familiarity,
+  created_at: (entry) => entry.createdAt,
+  updated_at: (entry) => entry.updatedAt,
+  note: (entry) => entry.note,
+  pronunciation: (entry) => entry.pronunciation,
+  tts_text: (entry) => entry.ttsText,
+}, 'familiarity ASC, created_at DESC');
+
 export const vocabularyRepository = {
-  list(): VocabularyEntry[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM vocabulary_entries
-      ORDER BY familiarity ASC, created_at DESC
-    `).all() as Array<{ payload_json: string }>;
-
-    return rows
-      .map((row) => parseJson<VocabularyEntry>(row.payload_json))
-      .sort(compareFamiliarity);
-  },
-
-  getById(id: string): VocabularyEntry | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM vocabulary_entries
-      WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<VocabularyEntry>(row.payload_json) : null;
-  },
-
-  getByNormalizedText(normalizedText: string): VocabularyEntry | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM vocabulary_entries
-      WHERE normalized_text = ?
-    `).get(normalizedText) as { payload_json: string } | undefined;
-
-    return row ? parseJson<VocabularyEntry>(row.payload_json) : null;
-  },
-
-  save(entry: VocabularyEntry) {
-    db.prepare(`
-      INSERT INTO vocabulary_entries (
-        id, text, normalized_text, type, familiarity, created_at, updated_at, note, pronunciation, tts_text, payload_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        text = excluded.text,
-        normalized_text = excluded.normalized_text,
-        type = excluded.type,
-        familiarity = excluded.familiarity,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        note = excluded.note,
-        pronunciation = excluded.pronunciation,
-        tts_text = excluded.tts_text,
-        payload_json = excluded.payload_json
-    `).run(
-      entry.id,
-      entry.text,
-      entry.text.trim().toLowerCase(),
-      entry.type,
-      entry.familiarity,
-      entry.createdAt,
-      entry.updatedAt,
-      entry.note,
-      entry.pronunciation,
-      entry.ttsText,
-      JSON.stringify(entry),
-    );
-  },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM vocabulary_entries WHERE id = ?').run(id);
-  },
-};
-
-export const quizRepository = {
-  list(): QuizSession[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM quiz_sessions
-      ORDER BY created_at DESC
-    `).all() as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<QuizSession>(row.payload_json));
-  },
-
-  getById(id: string): QuizSession | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM quiz_sessions
-      WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<QuizSession>(row.payload_json) : null;
-  },
-
-  save(session: QuizSession) {
-    db.prepare(`
-      INSERT INTO quiz_sessions (id, created_at, source_type, current_index, completed, payload_json)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        created_at = excluded.created_at,
-        source_type = excluded.source_type,
-        current_index = excluded.current_index,
-        completed = excluded.completed,
-        payload_json = excluded.payload_json
-    `).run(
-      session.id,
-      session.createdAt,
-      session.sourceType,
-      session.currentIndex,
-      session.completed ? 1 : 0,
-      JSON.stringify(session),
-    );
-  },
-};
-
-export const quizAliasRepository = {
-  listForQuestion(questionKey: string): string[] {
-    const rows = db.prepare(`
-      SELECT response
-      FROM quiz_answer_aliases
-      WHERE question_key = ?
-      ORDER BY created_at ASC
-    `).all(questionKey) as Array<{ response: string }>;
-    return rows.map((row) => row.response);
-  },
-
-  add(questionKey: string, response: string, normalizedResponse: string) {
-    db.prepare(`
-      INSERT INTO quiz_answer_aliases
-        (id, question_key, response, normalized_response, created_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(question_key, normalized_response) DO NOTHING
-    `).run(
-      createId('alias'),
-      questionKey,
-      response,
-      normalizedResponse,
-      new Date().toISOString(),
-    );
-  },
-};
-
-export const taskRepository = {
-  list(): LearningTask[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM learning_tasks
-      ORDER BY created_at DESC
-    `).all() as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<LearningTask>(row.payload_json));
-  },
-
-  getById(id: string): LearningTask | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM learning_tasks
-      WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<LearningTask>(row.payload_json) : null;
-  },
-
-  save(task: LearningTask) {
-    db.prepare(`
-      INSERT INTO learning_tasks (id, type, status, created_at, updated_at, quiz_session_id, question_count, error, payload_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        type = excluded.type,
-        status = excluded.status,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        quiz_session_id = excluded.quiz_session_id,
-        question_count = excluded.question_count,
-        error = excluded.error,
-        payload_json = excluded.payload_json
-    `).run(
-      task.id,
-      task.type,
-      task.status,
-      task.createdAt,
-      task.updatedAt,
-      task.quizSessionId,
-      task.questionCount,
-      task.error,
-      JSON.stringify(task),
-    );
-  },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM learning_tasks WHERE id = ?').run(id);
-  },
-
-  removeByQuizSessionId(quizSessionId: string) {
-    db.prepare('DELETE FROM learning_tasks WHERE quiz_session_id = ?').run(quizSessionId);
-  },
-};
-
-export const mistakeRepository = {
-  list(): MistakeEntry[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM mistake_entries
-      ORDER BY created_at DESC
-    `).all() as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<MistakeEntry>(row.payload_json));
-  },
-
-  getById(id: string): MistakeEntry | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM mistake_entries
-      WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<MistakeEntry>(row.payload_json) : null;
-  },
-
-  save(entry: MistakeEntry) {
-    db.prepare(`
-      INSERT INTO mistake_entries (id, created_at, updated_at, type, word, payload_json)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        type = excluded.type,
-        word = excluded.word,
-        payload_json = excluded.payload_json
-    `).run(
-      entry.id,
-      entry.createdAt,
-      entry.updatedAt,
-      entry.type,
-      entry.word,
-      JSON.stringify(entry),
-    );
-  },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM mistake_entries WHERE id = ?').run(id);
-  },
+  ...vocabularyTable,
+  list: () => vocabularyTable.list().sort(compareFamiliarity),
+  getByText: (text: string) => vocabularyTable.findBy('normalized_text', text.trim().toLowerCase()),
 };
 
 export const listeningGroupRepository = {
   list(): ListeningGroup[] {
     const rows = db.prepare(`
-      SELECT id, name, created_at, updated_at
+      SELECT id, name, created_at AS createdAt, updated_at AS updatedAt
       FROM listening_groups
       ORDER BY created_at ASC
-    `).all() as Array<{ id: string; name: string; created_at: string; updated_at: string }>;
-
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    `).all() as unknown as ListeningGroup[];
+    return rows.map((row) => ({ ...row }));
   },
 
   getById(id: string): ListeningGroup | null {
     const row = db.prepare(`
-      SELECT id, name, created_at, updated_at
+      SELECT id, name, created_at AS createdAt, updated_at AS updatedAt
       FROM listening_groups
       WHERE id = ?
-    `).get(id) as { id: string; name: string; created_at: string; updated_at: string } | undefined;
-
-    if (!row) {
-      return null;
-    }
-
-    return {
-      id: row.id,
-      name: row.name,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
+    `).get(id) as unknown as ListeningGroup | undefined;
+    return row ? { ...row } : null;
   },
 
   save(group: ListeningGroup) {
     db.prepare(`
-      INSERT INTO listening_groups (id, name, created_at, updated_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        name = excluded.name,
-        updated_at = excluded.updated_at
+      INSERT INTO listening_groups (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at
     `).run(group.id, group.name, group.createdAt, group.updatedAt);
   },
 
@@ -396,91 +176,84 @@ export const listeningGroupRepository = {
   },
 };
 
+const listeningTable = payloadRepository<ListeningEntry>('listening_entries', {
+  sentence: (entry) => entry.sentence,
+  normalized_sentence: (entry) => entry.sentence.trim().toLowerCase(),
+  familiarity: (entry) => entry.familiarity,
+  created_at: (entry) => entry.createdAt,
+  updated_at: (entry) => entry.updatedAt,
+}, 'familiarity ASC, created_at DESC');
+
 export const listeningRepository = {
-  list(): ListeningEntry[] {
+  ...listeningTable,
+  list: () => listeningTable.list().sort(compareFamiliarity),
+  getBySentence: (sentence: string) => listeningTable.findBy('normalized_sentence', sentence.trim().toLowerCase()),
+};
+
+// ---------------------------------------------------------------------------
+// Quizzes, tasks & mistakes
+// ---------------------------------------------------------------------------
+
+export const quizRepository = payloadRepository<QuizSession>('quiz_sessions', {
+  created_at: (session) => session.createdAt,
+  source_type: (session) => session.sourceType,
+  current_index: (session) => session.currentIndex,
+  completed: (session) => (session.completed ? 1 : 0),
+}, 'created_at DESC');
+
+export const quizAliasRepository = {
+  listForQuestion(questionKey: string): string[] {
     const rows = db.prepare(`
-      SELECT payload_json
-      FROM listening_entries
-      ORDER BY familiarity ASC, created_at DESC
-    `).all() as Array<{ payload_json: string }>;
-
-    return rows
-      .map((row) => parseJson<ListeningEntry>(row.payload_json))
-      .sort(compareFamiliarity);
+      SELECT response FROM quiz_answer_aliases WHERE question_key = ? ORDER BY created_at ASC
+    `).all(questionKey) as Array<{ response: string }>;
+    return rows.map((row) => row.response);
   },
 
-  listByGroup(groupId: string): ListeningEntry[] {
-    const all = listeningRepository.list();
-    return all.filter((entry) => (entry.groupId || '') === groupId);
-  },
-
-  getById(id: string): ListeningEntry | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM listening_entries
-      WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<ListeningEntry>(row.payload_json) : null;
-  },
-
-  getByNormalizedSentence(normalizedSentence: string): ListeningEntry | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM listening_entries
-      WHERE normalized_sentence = ?
-    `).get(normalizedSentence) as { payload_json: string } | undefined;
-
-    return row ? parseJson<ListeningEntry>(row.payload_json) : null;
-  },
-
-  save(entry: ListeningEntry) {
+  add(questionKey: string, response: string, normalizedResponse: string) {
     db.prepare(`
-      INSERT INTO listening_entries (
-        id, sentence, normalized_sentence, familiarity, created_at, updated_at, payload_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        sentence = excluded.sentence,
-        normalized_sentence = excluded.normalized_sentence,
-        familiarity = excluded.familiarity,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        payload_json = excluded.payload_json
-    `).run(
-      entry.id,
-      entry.sentence,
-      entry.sentence.trim().toLowerCase(),
-      entry.familiarity,
-      entry.createdAt,
-      entry.updatedAt,
-      JSON.stringify(entry),
-    );
-  },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM listening_entries WHERE id = ?').run(id);
+      INSERT INTO quiz_answer_aliases (id, question_key, response, normalized_response, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(question_key, normalized_response) DO NOTHING
+    `).run(createId('alias'), questionKey, response, normalizedResponse, new Date().toISOString());
   },
 };
 
+export const taskRepository = payloadRepository<LearningTask>('learning_tasks', {
+  type: (task) => task.type,
+  status: (task) => task.status,
+  created_at: (task) => task.createdAt,
+  updated_at: (task) => task.updatedAt,
+  quiz_session_id: (task) => task.quizSessionId,
+  question_count: (task) => task.questionCount,
+  error: (task) => task.error,
+}, 'created_at DESC');
+
+export const mistakeRepository = payloadRepository<MistakeEntry>('mistake_entries', {
+  created_at: (entry) => entry.createdAt,
+  updated_at: (entry) => entry.updatedAt,
+  type: (entry) => entry.type,
+  word: (entry) => entry.word,
+}, 'created_at DESC');
+
+// ---------------------------------------------------------------------------
+// Sentence images
+// ---------------------------------------------------------------------------
+
+const SENTENCE_IMAGE_COLUMNS = `
+  id, normalized_sentence AS normalizedSentence, sentence, image_file AS imageFile,
+  created_at AS createdAt, updated_at AS updatedAt
+`;
+
 export const sentenceImageRepository = {
   list(): SentenceImage[] {
-    const rows = db.prepare(`
-      SELECT id, normalized_sentence, sentence, image_file, created_at, updated_at
-      FROM sentence_images
-      ORDER BY updated_at DESC
-    `).all() as Array<{ id: string; normalized_sentence: string; sentence: string; image_file: string; created_at: string; updated_at: string }>;
-
-    return rows.map(toSentenceImage);
+    const rows = db.prepare(`SELECT ${SENTENCE_IMAGE_COLUMNS} FROM sentence_images ORDER BY updated_at DESC`).all();
+    return (rows as unknown as SentenceImage[]).map((row) => ({ ...row }));
   },
 
-  getByNormalizedSentence(normalizedSentence: string): SentenceImage | null {
-    const row = db.prepare(`
-      SELECT id, normalized_sentence, sentence, image_file, created_at, updated_at
-      FROM sentence_images
-      WHERE normalized_sentence = ?
-    `).get(normalizedSentence) as { id: string; normalized_sentence: string; sentence: string; image_file: string; created_at: string; updated_at: string } | undefined;
-
-    return row ? toSentenceImage(row) : null;
+  getBySentence(normalizedSentence: string): SentenceImage | null {
+    const row = db.prepare(`SELECT ${SENTENCE_IMAGE_COLUMNS} FROM sentence_images WHERE normalized_sentence = ?`)
+      .get(normalizedSentence) as unknown as SentenceImage | undefined;
+    return row ? { ...row } : null;
   },
 
   save(entry: SentenceImage) {
@@ -491,165 +264,71 @@ export const sentenceImageRepository = {
         sentence = excluded.sentence,
         image_file = excluded.image_file,
         updated_at = excluded.updated_at
-    `).run(
-      entry.id,
-      entry.normalizedSentence,
-      entry.sentence,
-      entry.imageFile,
-      entry.createdAt,
-      entry.updatedAt,
-    );
+    `).run(entry.id, entry.normalizedSentence, entry.sentence, entry.imageFile, entry.createdAt, entry.updatedAt);
   },
 };
 
-function toSentenceImage(row: { id: string; normalized_sentence: string; sentence: string; image_file: string; created_at: string; updated_at: string }): SentenceImage {
-  return {
-    id: row.id,
-    normalizedSentence: row.normalized_sentence,
-    sentence: row.sentence,
-    imageFile: row.image_file,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
+// ---------------------------------------------------------------------------
+// Writing / expression
+// ---------------------------------------------------------------------------
+
+const writingTopicTable = payloadRepository<WritingTopic>('writing_topics', {
+  normalized_title: (topic) => topic.title.trim().toLowerCase(),
+  created_at: (topic) => topic.createdAt,
+  updated_at: (topic) => topic.updatedAt,
+}, 'created_at DESC');
 
 export const writingTopicRepository = {
-  list(): WritingTopic[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM writing_topics
-      ORDER BY created_at DESC
-    `).all() as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<WritingTopic>(row.payload_json));
-  },
-
-  getById(id: string): WritingTopic | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM writing_topics
-      WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<WritingTopic>(row.payload_json) : null;
-  },
-
-  getByNormalizedTitle(normalizedTitle: string): WritingTopic | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM writing_topics
-      WHERE normalized_title = ?
-    `).get(normalizedTitle) as { payload_json: string } | undefined;
-
-    return row ? parseJson<WritingTopic>(row.payload_json) : null;
-  },
-
-  save(topic: WritingTopic) {
-    db.prepare(`
-      INSERT INTO writing_topics (
-        id, normalized_title, created_at, updated_at, payload_json
-      ) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        normalized_title = excluded.normalized_title,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        payload_json = excluded.payload_json
-    `).run(
-      topic.id,
-      topic.title.trim().toLowerCase(),
-      topic.createdAt,
-      topic.updatedAt,
-      JSON.stringify(topic),
-    );
-  },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM writing_topics WHERE id = ?').run(id);
-  },
+  ...writingTopicTable,
+  getByTitle: (title: string) => writingTopicTable.findBy('normalized_title', title.trim().toLowerCase()),
 };
+
+export const expressionRoundRepository = payloadRepository<ExpressionRound>('expression_rounds', {
+  topic_ids: (round) => round.topicIds.join(','),
+  source: (round) => round.source,
+  created_at: (round) => round.createdAt,
+  completed_at: (round) => round.completedAt ?? null,
+}, 'created_at DESC');
+
+// ---------------------------------------------------------------------------
+// Tutor
+// ---------------------------------------------------------------------------
+
+const TUTOR_SESSION_SELECT = `
+  SELECT
+    s.id,
+    s.title,
+    s.created_at AS createdAt,
+    s.updated_at AS updatedAt,
+    (SELECT COUNT(*) FROM tutor_messages m WHERE m.session_id = s.id) AS messageCount,
+    COALESCE((
+      SELECT m.content FROM tutor_messages m
+      WHERE m.session_id = s.id
+      ORDER BY m.created_at DESC, m.rowid DESC
+      LIMIT 1
+    ), '') AS preview
+  FROM tutor_sessions s
+`;
+
+function toTutorSession(row: unknown): TutorSession {
+  const session = row as TutorSession;
+  return { ...session, messageCount: Number(session.messageCount) || 0 };
+}
 
 export const tutorSessionRepository = {
   list(): TutorSession[] {
-    const rows = db.prepare(`
-      SELECT
-        s.id,
-        s.title,
-        s.created_at,
-        s.updated_at,
-        (SELECT COUNT(*) FROM tutor_messages m WHERE m.session_id = s.id) AS message_count,
-        (
-          SELECT m.content FROM tutor_messages m
-          WHERE m.session_id = s.id
-          ORDER BY m.created_at DESC, m.rowid DESC
-          LIMIT 1
-        ) AS preview
-      FROM tutor_sessions s
-      ORDER BY s.updated_at DESC
-    `).all() as Array<{
-      id: string;
-      title: string;
-      created_at: string;
-      updated_at: string;
-      message_count: number;
-      preview: string | null;
-    }>;
-
-    return rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      messageCount: Number(row.message_count) || 0,
-      preview: row.preview ?? '',
-    }));
+    return db.prepare(`${TUTOR_SESSION_SELECT} ORDER BY s.updated_at DESC`).all().map(toTutorSession);
   },
 
   getById(id: string): TutorSession | null {
-    const row = db.prepare(`
-      SELECT
-        s.id,
-        s.title,
-        s.created_at,
-        s.updated_at,
-        (SELECT COUNT(*) FROM tutor_messages m WHERE m.session_id = s.id) AS message_count,
-        (
-          SELECT m.content FROM tutor_messages m
-          WHERE m.session_id = s.id
-          ORDER BY m.created_at DESC, m.rowid DESC
-          LIMIT 1
-        ) AS preview
-      FROM tutor_sessions s
-      WHERE s.id = ?
-    `).get(id) as {
-      id: string;
-      title: string;
-      created_at: string;
-      updated_at: string;
-      message_count: number;
-      preview: string | null;
-    } | undefined;
-
-    if (!row) {
-      return null;
-    }
-
-    return {
-      id: row.id,
-      title: row.title,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      messageCount: Number(row.message_count) || 0,
-      preview: row.preview ?? '',
-    };
+    const row = db.prepare(`${TUTOR_SESSION_SELECT} WHERE s.id = ?`).get(id);
+    return row ? toTutorSession(row) : null;
   },
 
   save(session: Pick<TutorSession, 'id' | 'title' | 'createdAt' | 'updatedAt'>) {
     db.prepare(`
-      INSERT INTO tutor_sessions (id, title, created_at, updated_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        title = excluded.title,
-        updated_at = excluded.updated_at
+      INSERT INTO tutor_sessions (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at
     `).run(session.id, session.title, session.createdAt, session.updatedAt);
   },
 
@@ -661,26 +340,15 @@ export const tutorSessionRepository = {
 
 export const tutorMessageRepository = {
   listBySession(sessionId: string): TutorMessage[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM tutor_messages
-      WHERE session_id = ?
-      ORDER BY created_at ASC, rowid ASC
-    `).all(sessionId) as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<TutorMessage>(row.payload_json));
+    return parseRows<TutorMessage>(db.prepare(`
+      SELECT payload_json FROM tutor_messages WHERE session_id = ? ORDER BY created_at ASC, rowid ASC
+    `).all(sessionId));
   },
 
   listRecent(sessionId: string, limit: number): TutorMessage[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM tutor_messages
-      WHERE session_id = ?
-      ORDER BY created_at DESC, rowid DESC
-      LIMIT ?
-    `).all(sessionId, limit) as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<TutorMessage>(row.payload_json)).reverse();
+    return parseRows<TutorMessage>(db.prepare(`
+      SELECT payload_json FROM tutor_messages WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?
+    `).all(sessionId, limit)).reverse();
   },
 
   save(sessionId: string, message: TutorMessage) {
@@ -692,225 +360,60 @@ export const tutorMessageRepository = {
         content = excluded.content,
         created_at = excluded.created_at,
         payload_json = excluded.payload_json
-    `).run(
-      message.id,
-      sessionId,
-      message.role,
-      message.content,
-      message.createdAt,
-      JSON.stringify(message),
-    );
+    `).run(message.id, sessionId, message.role, message.content, message.createdAt, JSON.stringify(message));
   },
 };
 
-export const tutorMemoryRepository = {
-  list(): TutorMemory[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM tutor_memories
-      ORDER BY created_at ASC, rowid ASC
-    `).all() as Array<{ payload_json: string }>;
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
 
-    return rows.map((row) => parseJson<TutorMemory>(row.payload_json));
-  },
-
-  getById(id: string): TutorMemory | null {
-    const row = db.prepare(`
-      SELECT payload_json
-      FROM tutor_memories
-      WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<TutorMemory>(row.payload_json) : null;
-  },
-
-  save(memory: TutorMemory) {
-    db.prepare(`
-      INSERT INTO tutor_memories (id, kind, content, created_at, updated_at, session_id, payload_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        kind = excluded.kind,
-        content = excluded.content,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        session_id = excluded.session_id,
-        payload_json = excluded.payload_json
-    `).run(
-      memory.id,
-      memory.kind,
-      memory.content,
-      memory.createdAt,
-      memory.updatedAt,
-      memory.sessionId ?? null,
-      JSON.stringify(memory),
-    );
-  },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM tutor_memories WHERE id = ?').run(id);
-  },
-};
+const readingCategoryTable = payloadRepository<ReadingCategory>('reading_categories', {
+  name: (category) => category.name,
+  position: (category) => category.position,
+  created_at: (category) => category.createdAt,
+  updated_at: (category) => category.updatedAt,
+}, 'position ASC, created_at ASC');
 
 export const readingCategoryRepository = {
-  list(): ReadingCategory[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM reading_categories
-      ORDER BY position ASC, created_at ASC
-    `).all() as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<ReadingCategory>(row.payload_json));
-  },
-
-  getById(id: string): ReadingCategory | null {
-    const row = db.prepare(`
-      SELECT payload_json FROM reading_categories WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<ReadingCategory>(row.payload_json) : null;
-  },
-
+  ...readingCategoryTable,
   getByName(name: string): ReadingCategory | null {
-    const row = db.prepare(`
-      SELECT payload_json FROM reading_categories WHERE lower(name) = lower(?)
-    `).get(name.trim()) as { payload_json: string } | undefined;
-
-    return row ? parseJson<ReadingCategory>(row.payload_json) : null;
-  },
-
-  save(category: ReadingCategory) {
-    db.prepare(`
-      INSERT INTO reading_categories (id, name, position, created_at, updated_at, payload_json)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        name = excluded.name,
-        position = excluded.position,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        payload_json = excluded.payload_json
-    `).run(
-      category.id,
-      category.name,
-      category.position,
-      category.createdAt,
-      category.updatedAt,
-      JSON.stringify(category),
+    return parseRow<ReadingCategory>(
+      db.prepare('SELECT payload_json FROM reading_categories WHERE lower(name) = lower(?)').get(name.trim()),
     );
   },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM reading_categories WHERE id = ?').run(id);
-  },
 };
+
+const readingArticleTable = payloadRepository<ReadingArticle>('reading_articles', {
+  category_id: (article) => article.categoryId,
+  title: (article) => article.title,
+  created_at: (article) => article.createdAt,
+  updated_at: (article) => article.updatedAt,
+}, 'updated_at DESC');
 
 export const readingArticleRepository = {
-  list(): ReadingArticle[] {
-    const rows = db.prepare(`
-      SELECT payload_json FROM reading_articles ORDER BY updated_at DESC
-    `).all() as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<ReadingArticle>(row.payload_json));
-  },
-
-  listByCategory(categoryId: string): ReadingArticle[] {
-    return readingArticleRepository.list().filter((article) => article.categoryId === categoryId);
-  },
-
-  getById(id: string): ReadingArticle | null {
-    const row = db.prepare(`
-      SELECT payload_json FROM reading_articles WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<ReadingArticle>(row.payload_json) : null;
-  },
-
-  save(article: ReadingArticle) {
-    db.prepare(`
-      INSERT INTO reading_articles (
-        id, category_id, title, created_at, updated_at, payload_json
-      ) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        category_id = excluded.category_id,
-        title = excluded.title,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        payload_json = excluded.payload_json
-    `).run(
-      article.id,
-      article.categoryId,
-      article.title,
-      article.createdAt,
-      article.updatedAt,
-      JSON.stringify(article),
-    );
-  },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM reading_articles WHERE id = ?').run(id);
-  },
+  ...readingArticleTable,
+  listByCategory: (categoryId: string) => readingArticleTable.listBy('category_id', categoryId),
 };
 
+const readingMarkTable = payloadRepository<ReadingMark>('reading_marks', {
+  article_id: (mark) => mark.articleId,
+  kind: (mark) => mark.kind,
+  paragraph_index: (mark) => mark.paragraphIndex,
+  start_offset: (mark) => mark.startOffset,
+  end_offset: (mark) => mark.endOffset,
+  created_at: (mark) => mark.createdAt,
+  updated_at: (mark) => mark.updatedAt,
+}, 'paragraph_index ASC, start_offset ASC, created_at ASC');
+
 export const readingMarkRepository = {
-  listByArticle(articleId: string): ReadingMark[] {
-    const rows = db.prepare(`
-      SELECT payload_json
-      FROM reading_marks
-      WHERE article_id = ?
-      ORDER BY paragraph_index ASC, start_offset ASC, created_at ASC
-    `).all(articleId) as Array<{ payload_json: string }>;
-
-    return rows.map((row) => parseJson<ReadingMark>(row.payload_json));
-  },
-
+  ...readingMarkTable,
+  listByArticle: (articleId: string) => readingMarkTable.listBy('article_id', articleId),
+  removeByArticle: (articleId: string) => readingMarkTable.removeBy('article_id', articleId),
   countByArticle(articleId: string): number {
-    const row = db.prepare(`
-      SELECT COUNT(*) AS count FROM reading_marks WHERE article_id = ?
-    `).get(articleId) as { count: number } | undefined;
-
-    return row?.count ?? 0;
-  },
-
-  getById(id: string): ReadingMark | null {
-    const row = db.prepare(`
-      SELECT payload_json FROM reading_marks WHERE id = ?
-    `).get(id) as { payload_json: string } | undefined;
-
-    return row ? parseJson<ReadingMark>(row.payload_json) : null;
-  },
-
-  save(mark: ReadingMark) {
-    db.prepare(`
-      INSERT INTO reading_marks (
-        id, article_id, kind, paragraph_index, start_offset, end_offset,
-        created_at, updated_at, payload_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        article_id = excluded.article_id,
-        kind = excluded.kind,
-        paragraph_index = excluded.paragraph_index,
-        start_offset = excluded.start_offset,
-        end_offset = excluded.end_offset,
-        created_at = excluded.created_at,
-        updated_at = excluded.updated_at,
-        payload_json = excluded.payload_json
-    `).run(
-      mark.id,
-      mark.articleId,
-      mark.kind,
-      mark.paragraphIndex,
-      mark.startOffset,
-      mark.endOffset,
-      mark.createdAt,
-      mark.updatedAt,
-      JSON.stringify(mark),
-    );
-  },
-
-  remove(id: string) {
-    db.prepare('DELETE FROM reading_marks WHERE id = ?').run(id);
-  },
-
-  removeByArticle(articleId: string) {
-    db.prepare('DELETE FROM reading_marks WHERE article_id = ?').run(articleId);
+    const row = db.prepare('SELECT COUNT(*) AS count FROM reading_marks WHERE article_id = ?').get(articleId) as
+      | { count: number }
+      | undefined;
+    return Number(row?.count ?? 0);
   },
 };

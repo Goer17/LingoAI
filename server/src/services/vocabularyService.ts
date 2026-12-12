@@ -1,9 +1,11 @@
 import { vocabularyRepository } from '../db/repositories.js';
-import { VOCABULARY_MAX_FAMILIARITY } from '../config/familiarity.js';
+import { shiftFamiliarity, VOCABULARY_MAX_FAMILIARITY } from '../config/familiarity.js';
 import { createId } from '../utils/id.js';
-import type { SearchResult, VocabularyEntry } from '../types/models.js';
+import { nowIso } from '../utils/text.js';
+import { pickByFamiliarity } from '../utils/quizSelection.js';
+import type { ChatMessage, SearchResult, VocabularyEntry } from '../types/models.js';
 import { deleteAudioFile } from './audioService.js';
-import { resolvePronunciation } from './commonPronunciationService.js';
+import { resolvePronunciation } from './dictionaryService.js';
 
 export function listVocabulary() {
   return vocabularyRepository.list();
@@ -14,7 +16,12 @@ export function getWordById(id: string) {
 }
 
 export function findWordByText(text: string) {
-  return vocabularyRepository.getByNormalizedText(text.trim().toLowerCase());
+  return vocabularyRepository.getByText(text);
+}
+
+/** Quiz picks: not-yet-known words, weakest first plus a random slice. */
+export function pickQuizWords(limit = 10) {
+  return pickByFamiliarity(listVocabulary().filter((entry) => !entry.known), limit);
 }
 
 export function addWord(result: SearchResult) {
@@ -23,7 +30,7 @@ export function addWord(result: SearchResult) {
     return { created: false as const, entry: existing };
   }
 
-  const now = new Date().toISOString();
+  const now = nowIso();
   const entry: VocabularyEntry = {
     id: createId('word'),
     text: result.text,
@@ -36,7 +43,6 @@ export function addWord(result: SearchResult) {
     meanings: result.meanings,
     derivatives: result.derivatives,
     ttsText: result.ttsText,
-    audioFile: undefined,
     chatHistory: [],
   };
 
@@ -44,114 +50,33 @@ export function addWord(result: SearchResult) {
   return { created: true as const, entry };
 }
 
+function updateWord(id: string, patch: (entry: VocabularyEntry) => Partial<VocabularyEntry>) {
+  const current = getWordById(id);
+  if (!current) {
+    return null;
+  }
+
+  const updated: VocabularyEntry = { ...current, ...patch(current), updatedAt: nowIso() };
+  vocabularyRepository.save(updated);
+  return updated;
+}
+
 export function updateWordNote(id: string, note: string) {
-  const current = getWordById(id);
-  if (!current) {
-    return null;
-  }
-
-  const updated: VocabularyEntry = {
-    ...current,
-    note,
-    updatedAt: new Date().toISOString(),
-  };
-
-  vocabularyRepository.save(updated);
-  return updated;
-}
-
-export function appendChatHistory(id: string, role: 'user' | 'assistant', content: string) {
-  const current = getWordById(id);
-  if (!current) {
-    return null;
-  }
-
-  const updated: VocabularyEntry = {
-    ...current,
-    updatedAt: new Date().toISOString(),
-    chatHistory: [
-      ...current.chatHistory,
-      {
-        id: createId('chat'),
-        role,
-        content,
-        createdAt: new Date().toISOString(),
-      },
-    ],
-  };
-
-  vocabularyRepository.save(updated);
-  return updated;
-}
-
-export function clearChatHistory(id: string) {
-  const current = getWordById(id);
-  if (!current) {
-    return null;
-  }
-
-  const updated: VocabularyEntry = {
-    ...current,
-    updatedAt: new Date().toISOString(),
-    chatHistory: [],
-  };
-
-  vocabularyRepository.save(updated);
-  return updated;
-}
-
-export function applyQuizResults(results: Array<{ word: string; isCorrect: boolean }>) {
-  const resultMap = new Map(results.map((item) => [item.word.toLowerCase(), item.isCorrect]));
-
-  for (const item of vocabularyRepository.list()) {
-    if (item.known) {
-      continue;
-    }
-
-    const isCorrect = resultMap.get(item.text.toLowerCase());
-    if (typeof isCorrect !== 'boolean') {
-      continue;
-    }
-
-    const familiarity = isCorrect
-      ? item.familiarity + 1
-      : Math.max(0, item.familiarity - 1);
-
-    // Past the max familiarity the word is marked as known instead of being
-    // deleted: it stays in the list but is never picked for quizzes again.
-    if (familiarity > VOCABULARY_MAX_FAMILIARITY) {
-      vocabularyRepository.save({
-        ...item,
-        familiarity: VOCABULARY_MAX_FAMILIARITY,
-        known: true,
-        updatedAt: new Date().toISOString(),
-      });
-      continue;
-    }
-
-    vocabularyRepository.save({
-      ...item,
-      familiarity,
-      updatedAt: new Date().toISOString(),
-    });
-  }
-
-  return vocabularyRepository.list();
+  return updateWord(id, () => ({ note }));
 }
 
 export function setWordAudioFile(id: string, audioFile: string) {
-  const current = getWordById(id);
-  if (!current) {
-    return null;
-  }
+  return updateWord(id, () => ({ audioFile }));
+}
 
-  const updated: VocabularyEntry = {
-    ...current,
-    audioFile,
-    updatedAt: new Date().toISOString(),
-  };
-  vocabularyRepository.save(updated);
-  return updated;
+export function appendWordChat(id: string, role: ChatMessage['role'], content: string) {
+  return updateWord(id, (entry) => ({
+    chatHistory: [...entry.chatHistory, { id: createId('chat'), role, content, createdAt: nowIso() }],
+  }));
+}
+
+export function clearWordChat(id: string) {
+  return updateWord(id, () => ({ chatHistory: [] }));
 }
 
 export function removeWord(id: string) {
@@ -165,33 +90,19 @@ export function removeWord(id: string) {
   return true;
 }
 
-export function rewardVocabularyFamiliarity(words: string[]) {
-  if (words.length === 0) {
-    return vocabularyRepository.list();
-  }
+/**
+ * Apply quiz results by word text: +1 for correct, -1 for wrong. `onlyReward`
+ * ignores wrong answers (mistake reviews only ever reward).
+ */
+export function applyWordResults(results: Array<{ word: string; isCorrect: boolean }>, onlyReward = false) {
+  const byText = new Map(results.map((item) => [item.word.trim().toLowerCase(), item.isCorrect]));
 
-  const targetSet = new Set(words.map((item) => item.trim().toLowerCase()).filter(Boolean));
-  for (const item of vocabularyRepository.list()) {
-    if (item.known || !targetSet.has(item.text.trim().toLowerCase())) {
+  for (const entry of vocabularyRepository.list()) {
+    const isCorrect = byText.get(entry.text.trim().toLowerCase());
+    if (entry.known || isCorrect === undefined || (onlyReward && !isCorrect)) {
       continue;
     }
-
-    const familiarity = item.familiarity + 1;
-    if (familiarity > VOCABULARY_MAX_FAMILIARITY) {
-      vocabularyRepository.save({
-        ...item,
-        familiarity: VOCABULARY_MAX_FAMILIARITY,
-        known: true,
-        updatedAt: new Date().toISOString(),
-      });
-      continue;
-    }
-
-    vocabularyRepository.save({
-      ...item,
-      familiarity,
-      updatedAt: new Date().toISOString(),
-    });
+    vocabularyRepository.save(shiftFamiliarity(entry, isCorrect ? 1 : -1, VOCABULARY_MAX_FAMILIARITY));
   }
 
   return vocabularyRepository.list();

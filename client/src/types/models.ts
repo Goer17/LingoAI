@@ -67,20 +67,16 @@ export interface SettingsModelCategory {
 }
 
 export interface SettingsForm {
-  models: {
-    language: SettingsModelCategory;
-    audio: SettingsModelCategory;
-    image: SettingsModelCategory;
-  };
-  autoImageGeneration?: boolean;
-  quizMaxQuestions?: {
+  models: Record<SettingsModelCategoryKey, SettingsModelCategory>;
+  autoImageGeneration: boolean;
+  quizMaxQuestions: {
     vocabulary: number;
     listening: number;
   };
-  autoDailyQuiz?: boolean;
-  quizFeedbackSound?: boolean;
+  autoDailyQuiz: boolean;
+  quizFeedbackSound: boolean;
   /** Translation questions per Expression practice round (default 20). */
-  expressionMaxQuestions?: number;
+  expressionMaxQuestions: number;
   updatedAt: string | null;
 }
 
@@ -108,7 +104,6 @@ export interface QuizBlank {
 export interface QuizSession {
   id: string;
   createdAt: string;
-  questionIds: string[];
   questions: QuizQuestion[];
   currentIndex: number;
   sourceType: QuizSourceType;
@@ -121,8 +116,6 @@ export interface QuizSession {
     corrected?: string;
   }>;
   completed: boolean;
-  /** Expression practice: the notes this session drills, for familiarity. */
-  expressionTopicIds?: string[];
 }
 
 export interface TaskProgress {
@@ -152,9 +145,13 @@ export interface LearningTask {
   groupName?: string;
   /** Set on tasks created by the daily auto-quiz scheduler (YYYY-MM-DD). */
   dailyDate?: string;
-  /** Expression practice: the generated round this task points at. */
-  roundId?: string;
-  scenario?: ScenarioData | null;
+}
+
+/** Answer response; a finished session also returns the refreshed notebooks. */
+export interface QuizAnswerResult {
+  session: QuizSession;
+  vocabulary?: VocabularyEntry[];
+  listening?: ListeningEntry[];
 }
 
 export interface MistakeEntry {
@@ -169,13 +166,6 @@ export interface MistakeEntry {
   audioUrl?: string;
   imageUrl?: string;
   blanks?: QuizBlank[];
-  /** Where the entry came from; translation drills are not quiz questions. */
-  source?: 'quiz' | 'expression';
-  /** Translation drills: the Chinese prompt and what the learner wrote. */
-  chinese?: string;
-  learnerAnswer?: string;
-  corrected?: string;
-  reason?: string;
 }
 
 export interface ListeningGroup {
@@ -200,41 +190,7 @@ export interface ListeningEntry {
   groupId: string;
 }
 
-export interface WritingKnowledgePoint {
-  id: string;
-  title: string;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
-  chatHistory: ChatMessage[];
-}
-
 export type WritingTopicKind = 'grammar' | 'topic';
-
-export interface ExpressionQuestion {
-  id: string;
-  chinese: string;
-  reference: string;
-  answer?: string;
-  isCorrect?: boolean;
-  reason?: string;
-  corrected?: string;
-}
-
-export interface ExpressionRound {
-  id: string;
-  topicIds: string[];
-  topicTitles: string[];
-  topicKinds: Array<'grammar' | 'topic'>;
-  source: 'manual' | 'daily' | 'mistake_review';
-  createdAt: string;
-  completedAt?: string;
-  questions: ExpressionQuestion[];
-  accuracy?: number;
-  familiarityBefore?: number;
-  familiarityAfter?: number;
-  knownAfter?: boolean;
-}
 
 export interface WritingTopic {
   id: string;
@@ -245,41 +201,10 @@ export interface WritingTopic {
   note: string;
   createdAt: string;
   updatedAt: string;
-  /** Legacy knowledge points, folded into `note`; kept for old payloads. */
-  knowledgePoints: WritingKnowledgePoint[];
   /** 0-16 practice level. */
   familiarity: number;
   /** Set once familiarity passes 16: no longer picked for practice. */
   known?: boolean;
-}
-
-export interface ScenarioObjective {
-  id: string;
-  description: string;
-}
-
-export interface ScenarioData {
-  topicId: string;
-  topicTitle: string;
-  setting: string;
-  userRole: string;
-  assistantRole: string;
-  objectives: ScenarioObjective[];
-}
-
-export interface ScenarioSummary {
-  overallAssessment: string;
-  objectiveResults: Array<{ objective: string; feedback: string }>;
-  expressionSuggestions: string[];
-  encouragement: string;
-}
-
-export interface PolishResult {
-  index: number;
-  original: string;
-  polished: string;
-  isPerfect: boolean;
-  explanation: string;
 }
 
 export interface TutorSession {
@@ -289,17 +214,6 @@ export interface TutorSession {
   updatedAt: string;
   messageCount: number;
   preview: string;
-}
-
-export type TutorMemoryKind = 'note' | 'preference' | 'goal' | 'progress';
-
-export interface TutorMemory {
-  id: string;
-  kind: TutorMemoryKind;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
-  sessionId?: string;
 }
 
 export interface TutorToolTrace {

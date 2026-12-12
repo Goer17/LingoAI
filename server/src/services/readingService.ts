@@ -5,11 +5,10 @@ import {
   readingCategoryRepository,
   readingMarkRepository,
 } from '../db/repositories.js';
-import {
-  segmentReadingArticle,
-  streamWordChat,
-} from './openaiService.js';
+import { segmentReadingArticle, streamChat } from './ai/llm.js';
+import { AppError } from '../utils/http.js';
 import { createId } from '../utils/id.js';
+import { nowIso } from '../utils/text.js';
 import type {
   ReadingArticle,
   ReadingCategory,
@@ -22,10 +21,6 @@ import type {
 
 const DEFAULT_CATEGORY_NAME = 'General';
 const MAX_PARAGRAPHS = 400;
-
-function nowIso() {
-  return new Date().toISOString();
-}
 
 /** Trim, collapse runs of spaces, and drop zero-width characters that survive
  *  copy/paste from PDFs and web pages. */
@@ -91,7 +86,7 @@ function toParagraphs(texts: string[]): ReadingParagraph[] {
     .map((text, position) => ({ index: position + 1, text }));
 }
 
-export function ensureDefaultCategory(): ReadingCategory {
+function ensureDefaultCategory(): ReadingCategory {
   const existing = readingCategoryRepository.getByName(DEFAULT_CATEGORY_NAME);
   if (existing) {
     return existing;
@@ -125,10 +120,10 @@ export function listReadingCategories(): ReadingCategory[] {
 export function createReadingCategory(name: string): ReadingCategory {
   const trimmed = name.trim();
   if (!trimmed) {
-    throw new Error('Category name is required.');
+    throw new AppError('Category name is required.');
   }
   if (readingCategoryRepository.getByName(trimmed)) {
-    throw new Error(`Category "${trimmed}" already exists.`);
+    throw new AppError(`Category "${trimmed}" already exists.`);
   }
 
   const timestamp = nowIso();
@@ -147,37 +142,49 @@ export function createReadingCategory(name: string): ReadingCategory {
   return category;
 }
 
-export function deleteReadingCategory(id: string): { removed: boolean; reason?: string } {
+export function deleteReadingCategory(id: string) {
   const category = readingCategoryRepository.getById(id);
   if (!category) {
-    return { removed: false, reason: 'Category not found.' };
+    throw new AppError('Category not found.', 404);
   }
   if (category.name === DEFAULT_CATEGORY_NAME) {
-    return { removed: false, reason: 'The General category cannot be deleted.' };
+    throw new AppError('The General category cannot be deleted.');
   }
-
-  const articles = readingArticleRepository.listByCategory(id);
-  if (articles.length > 0) {
-    return { removed: false, reason: 'Move or delete the articles in this category first.' };
+  if (readingArticleRepository.listByCategory(id).length > 0) {
+    throw new AppError('Move or delete the articles in this category first.');
   }
-
   readingCategoryRepository.remove(id);
-  return { removed: true };
 }
 
-export function listReadingArticles(categoryId?: string): ReadingArticle[] {
-  const articles = categoryId
-    ? readingArticleRepository.listByCategory(categoryId)
-    : readingArticleRepository.list();
-
-  return articles;
+/** Article list rows (no text bodies), optionally for one category. */
+export function listReadingArticleSummaries(categoryId?: string) {
+  const articles = categoryId ? readingArticleRepository.listByCategory(categoryId) : readingArticleRepository.list();
+  return articles.map((article) => ({
+    id: article.id,
+    categoryId: article.categoryId,
+    title: article.title,
+    createdAt: article.createdAt,
+    updatedAt: article.updatedAt,
+    paragraphCount: article.paragraphs.length,
+    markCount: readingMarkRepository.countByArticle(article.id),
+    ...(article.summary ? { summary: article.summary } : {}),
+  }));
 }
 
-export function getReadingArticle(id: string): ReadingArticle | null {
-  return readingArticleRepository.getById(id);
+/** AI paragraph segmentation with a deterministic fallback. */
+async function segment(title: string, content: string) {
+  try {
+    const segmented = await segmentReadingArticle(createSegmentReadingArticlePrompt({ title, content }));
+    if (segmented.paragraphs.length > 0) {
+      return { paragraphs: toParagraphs(segmented.paragraphs), summary: segmented.summary, segmentedBy: 'ai' as const };
+    }
+  } catch {
+    // A broken or unconfigured model must not block reading.
+  }
+  return { paragraphs: toParagraphs(fallbackParagraphs(content)), summary: undefined, segmentedBy: 'fallback' as const };
 }
 
-export interface ReadingArticleBundle {
+interface ReadingArticleBundle {
   article: ReadingArticle;
   marks: ReadingMark[];
 }
@@ -199,34 +206,14 @@ export async function createReadingArticle(input: {
   const content = input.content.trim();
 
   if (!title) {
-    throw new Error('Article title is required.');
+    throw new AppError('Article title is required.');
   }
   if (content.length < 40) {
-    throw new Error('Article content is too short to read.');
+    throw new AppError('Article content is too short to read.');
   }
 
   const category = readingCategoryRepository.getById(input.categoryId) ?? ensureDefaultCategory();
-
-  let paragraphs: string[] = [];
-  let summary: string | undefined;
-  let segmentedBy: ReadingArticle['segmentedBy'] = 'ai';
-
-  try {
-    const segmented = await segmentReadingArticle(
-      createSegmentReadingArticlePrompt({ title, content }),
-    );
-    paragraphs = segmented.paragraphs;
-    summary = segmented.summary;
-  } catch {
-    // A broken or unconfigured model must not block reading: fall back to a
-    // deterministic split and mark the article so the UI can offer a retry.
-    segmentedBy = 'fallback';
-  }
-
-  if (paragraphs.length === 0) {
-    paragraphs = fallbackParagraphs(content);
-    segmentedBy = 'fallback';
-  }
+  const { paragraphs, summary, segmentedBy } = await segment(title, content);
 
   const timestamp = nowIso();
   const article: ReadingArticle = {
@@ -236,7 +223,7 @@ export async function createReadingArticle(input: {
     createdAt: timestamp,
     updatedAt: timestamp,
     sourceText: content,
-    paragraphs: toParagraphs(paragraphs),
+    paragraphs,
     chatHistory: [],
     segmentedBy,
     ...(summary ? { summary } : {}),
@@ -252,29 +239,14 @@ export async function resegmentReadingArticle(id: string): Promise<ReadingArticl
     return null;
   }
 
-  let paragraphs: string[] = [];
-  let segmentedBy: ReadingArticle['segmentedBy'] = 'ai';
-
-  try {
-    const segmented = await segmentReadingArticle(
-      createSegmentReadingArticlePrompt({ title: article.title, content: article.sourceText }),
-    );
-    paragraphs = segmented.paragraphs;
-  } catch {
-    segmentedBy = 'fallback';
-  }
-
-  if (paragraphs.length === 0) {
-    paragraphs = fallbackParagraphs(article.sourceText);
-    segmentedBy = 'fallback';
-  }
+  const { paragraphs, segmentedBy } = await segment(article.title, article.sourceText);
 
   // Paragraph numbering changes, so existing offsets can no longer be trusted.
   readingMarkRepository.removeByArticle(article.id);
 
   const updated: ReadingArticle = {
     ...article,
-    paragraphs: toParagraphs(paragraphs),
+    paragraphs,
     segmentedBy,
     updatedAt: nowIso(),
   };
@@ -302,18 +274,18 @@ export function createReadingMark(input: {
 }): ReadingMark {
   const article = readingArticleRepository.getById(input.articleId);
   if (!article) {
-    throw new Error('Article not found.');
+    throw new AppError('Article not found.', 404);
   }
 
   const paragraph = article.paragraphs.find((item) => item.index === input.paragraphIndex);
   if (!paragraph) {
-    throw new Error('Paragraph not found.');
+    throw new AppError('Paragraph not found.');
   }
 
   const start = Math.max(0, Math.min(input.startOffset, paragraph.text.length));
   const end = Math.max(0, Math.min(input.endOffset, paragraph.text.length));
   if (end - start < 1) {
-    throw new Error('Select some text before marking it.');
+    throw new AppError('Select some text before marking it.');
   }
 
   const timestamp = nowIso();
@@ -449,5 +421,5 @@ export async function streamReadingReply(input: {
     citations: input.citations,
   });
 
-  return streamWordChat(prompt, input.onDelta);
+  return streamChat(prompt, input.onDelta);
 }

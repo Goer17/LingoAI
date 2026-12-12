@@ -1,9 +1,11 @@
-import { getStoredAccessToken, http, unwrap } from './http';
+import { http, unwrap } from './http';
+import { postStream, postTextStream } from './sse';
 import type {
   LearningTask,
   ListeningEntry,
   ListeningGroup,
   MistakeEntry,
+  QuizAnswerResult,
   QuizSession,
   ReadingArticle,
   ReadingArticleBundle,
@@ -14,661 +16,169 @@ import type {
   ReadingMarkKind,
   SearchResult,
   SettingsForm,
+  SettingsModelCategoryKey,
   TutorMessage,
   TutorSession,
   TutorSessionDetail,
   VocabularyEntry,
   WritingTopic,
+  WritingTopicKind,
 } from '@/types/models';
 
+type Removed = { removed: boolean };
+type AudioResult = { audioUrl: string; audioFile: string | null };
+type ChatTurn = { role: 'user' | 'assistant'; content: string };
+type ReadingChatState = { id: string; updatedAt: string; chatHistory: ReadingChatMessage[] };
+
+const get = <T>(url: string, params?: Record<string, unknown>) => unwrap<T>(http.get(url, { params }));
+const post = <T>(url: string, body?: unknown) => unwrap<T>(http.post(url, body));
+const id = (value: string) => encodeURIComponent(value);
+
 export const api = {
-  login(token: string) {
-    return unwrap<{ token: string }>(http.post('/auth/login', { token }));
-  },
-  getSettings() {
-    return unwrap<SettingsForm>(http.get('/settings'));
-  },
-  saveSettings(payload: Pick<SettingsForm, 'models' | 'autoImageGeneration' | 'quizMaxQuestions' | 'autoDailyQuiz' | 'quizFeedbackSound' | 'expressionMaxQuestions'>) {
-    return unwrap<SettingsForm>(http.post('/settings', payload));
-  },
-  testModelEntry(category: 'language' | 'audio' | 'image', entryId: string) {
-    return unwrap<{ ok: boolean; latencyMs: number; sample?: string; error?: string }>(
-      http.post('/settings/test', { category, entryId }),
-    );
-  },
-  getVocabulary() {
-    return unwrap<VocabularyEntry[]>(http.get('/vocabulary'));
-  },
-  getListening(groupId?: string) {
-    const params = groupId ? `?groupId=${encodeURIComponent(groupId)}` : '';
-    return unwrap<ListeningEntry[]>(http.get(`/vocabulary/listening${params}`));
-  },
-  addListeningSentence(sentence: string, groupId?: string) {
-    return unwrap<{ created: boolean; entry: ListeningEntry }>(http.post('/vocabulary/listening', { sentence, groupId }));
-  },
-  getListeningGroups() {
-    return unwrap<ListeningGroup[]>(http.get('/vocabulary/listening/groups'));
-  },
-  createListeningGroup(name: string) {
-    return unwrap<{ created: boolean; group: ListeningGroup }>(http.post('/vocabulary/listening/groups', { name }));
-  },
-  deleteListeningGroup(id: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/vocabulary/listening/groups/${id}/delete`));
-  },
-  deleteListeningSentence(id: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/vocabulary/listening/${id}/delete`));
-  },
-  getWord(id: string) {
-    return unwrap<VocabularyEntry>(http.get(`/vocabulary/${id}`));
-  },
-  deleteWord(id: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/vocabulary/${id}/delete`));
-  },
-  searchWord(query: string) {
-    return unwrap<SearchResult>(http.post('/vocabulary/search-word', { query }));
-  },
-  hasCommonAudio(word: string) {
-    return unwrap<{ hasCommon: boolean; audioUrl: string | null }>(
-      http.get('/vocabulary/common-audio', { params: { word } }),
-    );
-  },
-  suggestWords(query: string, limit = 8) {
-    return unwrap<{ suggestions: string[]; query: string }>(
-      http.get('/vocabulary/suggest', { params: { query, limit } }),
-    );
-  },
-  saveWord(result: SearchResult) {
-    return unwrap<{ created: boolean; entry: VocabularyEntry; pendingImages: string[] }>(
-      http.post('/vocabulary', { result }),
-    );
-  },
-  updateNote(id: string, note: string) {
-    return unwrap<VocabularyEntry>(http.post(`/vocabulary/${id}/note`, { note }));
-  },
-  ensureWordAudio(id: string) {
-    return unwrap<{ audioUrl: string; audioFile: string }>(http.post(`/vocabulary/${id}/audio`));
-  },
-  regenerateWordAudio(id: string) {
-    return unwrap<{ audioUrl: string; audioFile: string }>(http.post(`/vocabulary/${id}/audio`, { force: true }));
-  },
-  ensureListeningAudio(id: string) {
-    return unwrap<{ audioUrl: string; audioFile: string }>(http.post(`/vocabulary/listening/${id}/audio`));
-  },
-  regenerateListeningAudio(id: string) {
-    return unwrap<{ audioUrl: string; audioFile: string }>(http.post(`/vocabulary/listening/${id}/audio`, { force: true }));
-  },
-  updateListeningNote(id: string, note: string) {
-    return unwrap<ListeningEntry>(http.post(`/vocabulary/listening/${id}/note`, { note }));
-  },
-  updateListeningSentence(id: string, sentence: string) {
-    return unwrap<ListeningEntry>(http.post(`/vocabulary/listening/${id}/sentence`, { sentence }));
-  },
-  chatListening(id: string, message: string) {
-    return unwrap<{ reply: string; entry: ListeningEntry | null }>(http.post(`/vocabulary/listening/${id}/chat-word`, { message }));
-  },
-  async streamListeningChat(id: string, message: string, onDelta: (chunk: string) => void) {
-    const token = getStoredAccessToken();
-    const response = await fetch(`/api/vocabulary/listening/${id}/chat-word/stream`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'x-access-token': token } : {}),
-      },
-      body: JSON.stringify({ message }),
-    });
+  login: (token: string) => post<{ token: string }>('/auth/login', { token }),
 
-    if (!response.ok || !response.body) {
-      throw new Error('Chat failed.');
-    }
+  // Settings
+  getSettings: () => get<SettingsForm>('/settings'),
+  saveSettings: (payload: Omit<SettingsForm, 'updatedAt'>) => post<SettingsForm>('/settings', payload),
+  testModelEntry: (category: SettingsModelCategoryKey, entryId: string) => (
+    post<{ ok: boolean; latencyMs: number; sample?: string; error?: string }>('/settings/test', { category, entryId })
+  ),
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let fullReply = '';
-    let doneReceived = false;
+  // Vocabulary
+  getVocabulary: () => get<VocabularyEntry[]>('/vocabulary'),
+  getWord: (wordId: string) => get<VocabularyEntry>(`/vocabulary/${id(wordId)}`),
+  searchWord: (query: string) => post<SearchResult>('/vocabulary/search', { query }),
+  suggestWords: (query: string, limit = 8) => get<{ suggestions: string[]; query: string }>('/vocabulary/suggest', { query, limit }),
+  getCommonAudio: (word: string) => get<{ audioUrl: string | null }>('/vocabulary/common-audio', { word }),
+  saveWord: (result: SearchResult) => (
+    post<{ created: boolean; entry: VocabularyEntry; pendingImages: string[] }>('/vocabulary', { result })
+  ),
+  updateWordNote: (wordId: string, note: string) => post<VocabularyEntry>(`/vocabulary/${id(wordId)}/note`, { note }),
+  deleteWord: (wordId: string) => post<Removed>(`/vocabulary/${id(wordId)}/delete`),
+  wordAudio: (wordId: string, force = false) => post<AudioResult>(`/vocabulary/${id(wordId)}/audio`, { force }),
+  streamWordChat: (wordId: string, message: string, onDelta: (chunk: string) => void) => (
+    postTextStream(`/vocabulary/${id(wordId)}/chat/stream`, { message }, onDelta)
+  ),
+  clearWordChat: (wordId: string) => post<VocabularyEntry>(`/vocabulary/${id(wordId)}/chat/clear`),
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
+  // Listening
+  getListeningGroups: () => get<ListeningGroup[]>('/listening/groups'),
+  createListeningGroup: (name: string) => post<{ created: boolean; group: ListeningGroup }>('/listening/groups', { name }),
+  deleteListeningGroup: (groupId: string) => post<Removed>(`/listening/groups/${id(groupId)}/delete`),
+  getListening: (groupId?: string) => get<ListeningEntry[]>('/listening', groupId ? { groupId } : undefined),
+  addListeningSentence: (sentence: string, groupId?: string) => (
+    post<{ created: boolean; entry: ListeningEntry }>('/listening', { sentence, groupId })
+  ),
+  deleteListeningSentence: (entryId: string) => post<Removed>(`/listening/${id(entryId)}/delete`),
+  listeningAudio: (entryId: string, force = false) => post<AudioResult>(`/listening/${id(entryId)}/audio`, { force }),
+  updateListeningNote: (entryId: string, note: string) => post<ListeningEntry>(`/listening/${id(entryId)}/note`, { note }),
+  updateListeningSentence: (entryId: string, sentence: string) => (
+    post<ListeningEntry>(`/listening/${id(entryId)}/sentence`, { sentence })
+  ),
+  streamListeningChat: (entryId: string, message: string, onDelta: (chunk: string) => void) => (
+    postTextStream(`/listening/${id(entryId)}/chat/stream`, { message }, onDelta)
+  ),
+  clearListeningChat: (entryId: string) => post<ListeningEntry>(`/listening/${id(entryId)}/chat/clear`),
 
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split('\n\n');
-      buffer = events.pop() ?? '';
+  // Generated media
+  speech: (text: string, force = false) => post<{ audioUrl: string }>('/speech', { text, force }),
+  lookupSentenceImage: (sentence: string) => post<{ imageUrl: string | null }>('/images/lookup', { sentence }),
+  generateSentenceImage: (sentence: string, word?: string, force = false) => (
+    post<{ imageUrl: string; source: 'exact' | 'fuzzy' | 'generated' }>('/images', { sentence, word, force })
+  ),
 
-      for (const event of events) {
-        const dataLine = event
-          .split('\n')
-          .map((line) => line.trim())
-          .find((line) => line.startsWith('data:'));
+  // Learning tasks
+  getTasks: () => get<{ tasks: LearningTask[]; mistakes: MistakeEntry[] }>('/tasks'),
+  createVocabularyTask: () => post<LearningTask>('/tasks/vocabulary'),
+  createListeningTask: (groupId?: string) => post<LearningTask>('/tasks/listening', { groupId }),
+  createExpressionTask: (topicId?: string) => post<LearningTask>('/tasks/expression', { topicId }),
+  retryTask: (taskId: string) => post<LearningTask>(`/tasks/${id(taskId)}/retry`),
+  deleteTask: (taskId: string) => post<Removed>(`/tasks/${id(taskId)}/delete`),
+  startMistakeReview: () => post<{ sessionId: string }>('/tasks/mistakes/review'),
 
-        if (!dataLine) {
-          continue;
-        }
+  // Quiz
+  getQuiz: (sessionId: string) => get<QuizSession>(`/quiz/${id(sessionId)}`),
+  submitQuizAnswer: (sessionId: string, questionId: string, response: string) => (
+    post<QuizAnswerResult>(`/quiz/${id(sessionId)}/answer`, { questionId, response })
+  ),
+  appealQuizAnswer: (sessionId: string, questionId: string) => (
+    post<{ accepted: boolean; reason: string; session: QuizSession }>(`/quiz/${id(sessionId)}/appeal`, { questionId })
+  ),
+  regenerateQuizQuestionImage: (sessionId: string, questionId: string) => (
+    post<{ imageUrl: string; session: QuizSession }>(`/quiz/${id(sessionId)}/questions/${id(questionId)}/regenerate-image`)
+  ),
+  streamQuizQuestionChat: (sessionId: string, questionId: string, history: ChatTurn[], message: string, onDelta: (chunk: string) => void) => (
+    postTextStream(`/quiz/${id(sessionId)}/questions/${id(questionId)}/chat/stream`, { history, message }, onDelta)
+  ),
 
-        const payload = JSON.parse(dataLine.slice(5).trim()) as {
-          type: 'delta' | 'done' | 'error';
-          content?: string;
-          error?: string;
-        };
+  // Expression notes
+  getWritingTopics: () => get<WritingTopic[]>('/writing/topics'),
+  addWritingTopic: (title: string, kind: WritingTopicKind = 'topic') => (
+    post<{ created: boolean; topic: WritingTopic }>('/writing/topics', { title, kind })
+  ),
+  updateWritingTopicTitle: (topicId: string, title: string) => post<WritingTopic>(`/writing/topics/${id(topicId)}/title`, { title }),
+  saveWritingTopicNote: (topicId: string, note: string) => post<WritingTopic>(`/writing/topics/${id(topicId)}/note`, { note }),
+  deleteWritingTopic: (topicId: string) => post<Removed>(`/writing/topics/${id(topicId)}/delete`),
 
-        if (payload.type === 'delta' && payload.content) {
-          fullReply += payload.content;
-          onDelta(payload.content);
-        }
-
-        if (payload.type === 'error') {
-          throw new Error(payload.error || 'Chat failed.');
-        }
-
-        if (payload.type === 'done') {
-          doneReceived = true;
-        }
-      }
-    }
-
-    if (!doneReceived) {
-      throw new Error('Chat stream ended unexpectedly.');
-    }
-
-    return fullReply.trim();
-  },
-  clearListeningChat(id: string) {
-    return unwrap<ListeningEntry>(http.post(`/vocabulary/listening/${id}/chat-word/clear`));
-  },
-  chatWord(id: string, message: string) {
-    return unwrap<{ reply: string; entry: VocabularyEntry | null }>(http.post(`/vocabulary/${id}/chat-word`, { message }));
-  },
-  async streamWordChat(id: string, message: string, onDelta: (chunk: string) => void) {
-    const token = getStoredAccessToken();
-    const response = await fetch(`/api/vocabulary/${id}/chat-word/stream`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'x-access-token': token } : {}),
-      },
-      body: JSON.stringify({ message }),
-    });
-
-    if (!response.ok || !response.body) {
-      throw new Error('Chat failed.');
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let fullReply = '';
-    let doneReceived = false;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split('\n\n');
-      buffer = events.pop() ?? '';
-
-      for (const event of events) {
-        const dataLine = event
-          .split('\n')
-          .map((line) => line.trim())
-          .find((line) => line.startsWith('data:'));
-
-        if (!dataLine) {
-          continue;
-        }
-
-        const payload = JSON.parse(dataLine.slice(5).trim()) as {
-          type: 'delta' | 'done' | 'error';
-          content?: string;
-          error?: string;
-        };
-
-        if (payload.type === 'delta' && payload.content) {
-          fullReply += payload.content;
-          onDelta(payload.content);
-        }
-
-        if (payload.type === 'error') {
-          throw new Error(payload.error || 'Chat failed.');
-        }
-
-        if (payload.type === 'done') {
-          doneReceived = true;
-        }
-      }
-    }
-
-    if (!doneReceived) {
-      throw new Error('Chat stream ended unexpectedly.');
-    }
-
-    return fullReply.trim();
-  },
-  clearWordChat(id: string) {
-    return unwrap<VocabularyEntry>(http.post(`/vocabulary/${id}/chat-word/clear`));
-  },
-  generateAudio(input: string) {
-    return unwrap<{ audioUrl: string }>(http.post('/vocabulary/generate-audio', { input }));
-  },
-  regenerateAudio(input: string) {
-    return unwrap<{ audioUrl: string }>(http.post('/vocabulary/generate-audio', { input, force: true }));
-  },
-  checkSentenceImage(sentence: string) {
-    return unwrap<{ imageUrl: string | null }>(http.post('/vocabulary/check-image', { sentence }));
-  },
-  generateSentenceImage(sentence: string, word?: string, force = false) {
-    return unwrap<{ imageUrl: string; cached: boolean; source: 'exact' | 'fuzzy' | 'generated'; matchedSentence?: string }>(
-      http.post('/vocabulary/generate-image', { sentence, word, force }),
-    );
-  },
-  generateQuiz() {
-    return unwrap<QuizSession>(http.post('/vocabulary/generate-quiz'));
-  },
-  createVocabularyTask() {
-    return unwrap<LearningTask>(http.post('/vocabulary/tasks/vocabulary'));
-  },
-  createListeningTask() {
-    return unwrap<LearningTask>(http.post('/vocabulary/tasks/listening'));
-  },
-  createListeningTaskForGroup(groupId: string) {
-    return unwrap<LearningTask>(http.post(`/vocabulary/tasks/listening/${encodeURIComponent(groupId)}`));
-  },
-  getTasks() {
-    return unwrap<{ tasks: LearningTask[]; mistakes: MistakeEntry[] }>(http.get('/vocabulary/tasks'));
-  },
-  startTask(taskId: string) {
-    return unwrap<{ sessionId: string }>(http.post(`/vocabulary/tasks/${taskId}/start`));
-  },
-  clearTask(taskId: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/vocabulary/tasks/${taskId}/clear`));
-  },
-  retryTask(taskId: string) {
-    return unwrap<LearningTask>(http.post(`/vocabulary/tasks/${taskId}/retry`));
-  },
-  startMistakeReview() {
-    return unwrap<{ sessionId: string }>(http.post('/vocabulary/tasks/mistakes/start'));
-  },
-  getQuiz(id: string) {
-    return unwrap<QuizSession>(http.get(`/vocabulary/quiz/${id}`));
-  },
-  submitQuizAnswer(id: string, questionId: string, response: string) {
-    return unwrap<{ session: QuizSession; vocabulary?: VocabularyEntry[]; listening?: ListeningEntry[] }>(http.post(`/vocabulary/quiz/${id}/answer`, { questionId, response }));
-  },
-  appealQuizAnswer(id: string, questionId: string) {
-    return unwrap<{ accepted: boolean; reason: string; session: QuizSession }>(
-      http.post(`/vocabulary/quiz/${id}/appeal`, { questionId }),
-    );
-  },
-  regenerateQuizQuestionImage(id: string, questionId: string) {
-    return unwrap<{ imageUrl: string; session: QuizSession }>(
-      http.post(`/vocabulary/quiz/${id}/questions/${questionId}/regenerate-image`),
-    );
-  },
-  async streamQuizQuestionChat(
-    payload: {
-      messages: Array<{ role: 'user' | 'assistant'; content: string }>;
-      word: string;
-      sentence: string;
-      type: string;
-      answer: string;
-      userResponse: string;
-      isCorrect: boolean;
-      newMessage: string;
-    },
-    onDelta: (chunk: string) => void,
-  ) {
-    const token = getStoredAccessToken();
-    const response = await fetch('/api/vocabulary/quiz/question-chat/stream', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'x-access-token': token } : {}),
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok || !response.body) {
-      throw new Error('Chat failed.');
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let fullReply = '';
-    let doneReceived = false;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split('\n\n');
-      buffer = events.pop() ?? '';
-
-      for (const event of events) {
-        const dataLine = event
-          .split('\n')
-          .map((line) => line.trim())
-          .find((line) => line.startsWith('data:'));
-
-        if (!dataLine) {
-          continue;
-        }
-
-        const parsed = JSON.parse(dataLine.slice(5).trim()) as {
-          type: 'delta' | 'done' | 'error';
-          content?: string;
-          error?: string;
-        };
-
-        if (parsed.type === 'delta' && parsed.content) {
-          fullReply += parsed.content;
-          onDelta(parsed.content);
-        }
-
-        if (parsed.type === 'error') {
-          throw new Error(parsed.error || 'Chat failed.');
-        }
-
-        if (parsed.type === 'done') {
-          doneReceived = true;
-        }
-      }
-    }
-
-    if (!doneReceived) {
-      throw new Error('Chat stream ended unexpectedly.');
-    }
-
-    return fullReply.trim();
-  },
-  getWritingTopics() {
-    return unwrap<WritingTopic[]>(http.get('/writing/topics'));
-  },
-  addWritingTopic(title: string, kind: 'grammar' | 'topic' = 'topic') {
-    return unwrap<{ created: boolean; topic: WritingTopic }>(http.post('/writing/topics', { title, kind }));
-  },
-  updateWritingTopicTitle(topicId: string, title: string) {
-    return unwrap<WritingTopic>(http.post(`/writing/topics/${topicId}/title`, { title }));
-  },
-  saveWritingTopicNote(topicId: string, note: string) {
-    return unwrap<WritingTopic>(http.post(`/writing/topics/${topicId}/note`, { note }));
-  },
-  deleteWritingTopic(topicId: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/writing/topics/${topicId}/delete`));
-  },
-  listTutorSessions() {
-    return unwrap<TutorSession[]>(http.get('/tutor/sessions'));
-  },
-  createTutorSession(title?: string) {
-    return unwrap<TutorSession>(http.post('/tutor/sessions', title ? { title } : {}));
-  },
-  getTutorSession(id: string) {
-    return unwrap<TutorSessionDetail>(http.get(`/tutor/sessions/${id}`));
-  },
-  renameTutorSession(id: string, title: string) {
-    return unwrap<TutorSession>(http.post(`/tutor/sessions/${id}/title`, { title }));
-  },
-  deleteTutorSession(id: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/tutor/sessions/${id}/delete`));
-  },
-  createExpressionPractice(topicId?: string) {
-    return unwrap<LearningTask>(http.post('/expression/practice', topicId ? { topicId } : {}));
-  },
-  getExpressionTask(taskId: string) {
-    return unwrap<LearningTask>(http.get(`/expression/tasks/${taskId}`));
-  },
-  resumeExpressionTask(taskId: string) {
-    return unwrap<LearningTask>(http.post(`/expression/tasks/${taskId}/resume`));
-  },
-  listReadingCategories() {
-    return unwrap<ReadingCategory[]>(http.get('/reading/categories'));
-  },
-  createReadingCategory(name: string) {
-    return unwrap<ReadingCategory>(http.post('/reading/categories', { name }));
-  },
-  deleteReadingCategory(id: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/reading/categories/${id}/delete`));
-  },
-  listReadingArticles(categoryId?: string) {
-    return unwrap<ReadingArticleSummary[]>(
-      http.get('/reading/articles', { params: categoryId ? { categoryId } : undefined }),
-    );
-  },
-  createReadingArticle(payload: { categoryId?: string; title: string; content: string }) {
-    const body = { ...payload, categoryId: payload.categoryId || undefined };
-    return unwrap<ReadingArticle>(http.post('/reading/articles', body));
-  },
-  getReadingArticle(id: string) {
-    return unwrap<ReadingArticleBundle>(http.get(`/reading/articles/${id}`));
-  },
-  resegmentReadingArticle(id: string) {
-    return unwrap<ReadingArticle>(http.post(`/reading/articles/${id}/resegment`));
-  },
-  deleteReadingArticle(id: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/reading/articles/${id}/delete`));
-  },
-  addReadingMark(
-    articleId: string,
-    payload: { kind: ReadingMarkKind; paragraphIndex: number; startOffset: number; endOffset: number },
-  ) {
-    return unwrap<ReadingMark>(http.post(`/reading/articles/${articleId}/marks`, payload));
-  },
-  updateReadingMarkNote(id: string, note: string) {
-    return unwrap<ReadingMark>(http.post(`/reading/marks/${id}/note`, { note }));
-  },
-  deleteReadingMark(id: string) {
-    return unwrap<{ removed: boolean }>(http.post(`/reading/marks/${id}/delete`));
-  },
-  clearReadingChat(articleId: string) {
-    return unwrap<{ id: string; updatedAt: string; chatHistory: ReadingChatMessage[] }>(
-      http.post(`/reading/articles/${articleId}/chat/clear`),
-    );
-  },
-  async streamReadingChat(
-    articleId: string,
-    message: string,
-    citations: string[],
-    handlers: {
-      onDelta: (chunk: string) => void;
-      onDone?: (payload: { chatHistory: ReadingChatMessage[]; updatedAt: string }) => void;
-    },
-  ) {
-    const token = getStoredAccessToken();
-    const response = await fetch(`/api/reading/articles/${articleId}/chat/stream`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'x-access-token': token } : {}),
-      },
-      body: JSON.stringify({
-        message,
-        citations: citations.map((markId) => ({ markId })),
-      }),
-    });
-
-    if (!response.ok || !response.body) {
-      let detail = '';
-      try {
-        const payload = (await response.json()) as { error?: { message?: string } | string };
-        detail = typeof payload?.error === 'string' ? payload.error : payload?.error?.message ?? '';
-      } catch {
-        detail = '';
-      }
-      throw new Error(detail || `Reading chat failed. (HTTP ${response.status})`);
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split('\n\n');
-      buffer = events.pop() ?? '';
-
-      for (const event of events) {
-        const dataLine = event
-          .split('\n')
-          .map((line) => line.trim())
-          .find((line) => line.startsWith('data:'));
-
-        if (!dataLine) {
-          continue;
-        }
-
-        const payload = JSON.parse(dataLine.slice(5).trim()) as {
-          type: 'delta' | 'citations' | 'done' | 'error';
-          content?: string;
-          error?: string;
-          article?: { id: string; updatedAt: string; chatHistory: ReadingChatMessage[] } | null;
-        };
-
-        if (payload.type === 'delta' && payload.content) {
-          handlers.onDelta(payload.content);
-        }
-
-        if (payload.type === 'error') {
-          throw new Error(payload.error || 'Reading chat failed.');
-        }
-
-        if (payload.type === 'done' && payload.article) {
-          handlers.onDone?.({
-            chatHistory: payload.article.chatHistory,
-            updatedAt: payload.article.updatedAt,
-          });
-        }
-      }
-    }
-  },
+  // Tutor
+  listTutorSessions: () => get<TutorSession[]>('/tutor/sessions'),
+  createTutorSession: (title?: string) => post<TutorSession>('/tutor/sessions', title ? { title } : {}),
+  getTutorSession: (sessionId: string) => get<TutorSessionDetail>(`/tutor/sessions/${id(sessionId)}`),
+  deleteTutorSession: (sessionId: string) => post<Removed>(`/tutor/sessions/${id(sessionId)}/delete`),
   async streamTutorChat(
     sessionId: string,
     message: string,
     handlers: {
       onDelta: (chunk: string) => void;
       onThinking?: (event: { status: 'start' | 'done' | 'delta'; content?: string }) => void;
-      onTool?: (event: {
-        status: 'start' | 'done';
-        name: string;
-        label: string;
-        ok?: boolean;
-        summary?: string;
-      }) => void;
+      onTool?: (event: { status: 'start' | 'done'; name: string; label: string; ok?: boolean; summary?: string }) => void;
     },
   ) {
-    const token = getStoredAccessToken();
-    const response = await fetch(`/api/tutor/sessions/${sessionId}/chat/stream`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'x-access-token': token } : {}),
-      },
-      body: JSON.stringify({ message }),
+    const done = await postStream(`/tutor/sessions/${id(sessionId)}/chat/stream`, { message }, (frame) => {
+      const status = frame.status as 'start' | 'done' | 'delta' | undefined;
+      if (frame.type === 'delta' && frame.content) {
+        handlers.onDelta(frame.content);
+      } else if (frame.type === 'thinking' && status) {
+        handlers.onThinking?.({ status, ...(frame.content ? { content: frame.content } : {}) });
+      } else if (frame.type === 'tool' && (status === 'start' || status === 'done') && frame.name && frame.label) {
+        handlers.onTool?.({
+          status,
+          name: String(frame.name),
+          label: String(frame.label),
+          ok: frame.ok as boolean | undefined,
+          summary: frame.summary as string | undefined,
+        });
+      }
     });
+    return done as unknown as { message: TutorMessage; session: TutorSession };
+  },
 
-    if (!response.ok || !response.body) {
-      // Surface the backend reason (validation, auth, model failure) instead of
-      // a generic message, otherwise long inputs look like a random glitch.
-      let detail = '';
-      try {
-        const payload = await response.json() as { error?: string };
-        detail = typeof payload?.error === 'string' ? payload.error : '';
-      } catch {
-        detail = '';
-      }
-
-      throw new Error(detail || `Tutor chat failed. (HTTP ${response.status})`);
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let donePayload: { message: TutorMessage; session: TutorSession } | null = null;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split('\n\n');
-      buffer = events.pop() ?? '';
-
-      for (const event of events) {
-        const dataLine = event
-          .split('\n')
-          .map((line) => line.trim())
-          .find((line) => line.startsWith('data:'));
-
-        if (!dataLine) {
-          continue;
-        }
-
-        const payload = JSON.parse(dataLine.slice(5).trim()) as {
-          type: 'delta' | 'thinking' | 'tool' | 'done' | 'error';
-          content?: string;
-          error?: string;
-          status?: 'start' | 'done' | 'delta';
-          name?: string;
-          label?: string;
-          ok?: boolean;
-          summary?: string;
-          message?: TutorMessage;
-          session?: TutorSession;
-        };
-
-        if (payload.type === 'delta' && payload.content) {
-          handlers.onDelta(payload.content);
-        }
-
-        if (payload.type === 'thinking' && payload.status) {
-          handlers.onThinking?.({
-            status: payload.status,
-            ...(payload.content ? { content: payload.content } : {}),
-          });
-        }
-
-        if (
-          payload.type === 'tool'
-          && (payload.status === 'start' || payload.status === 'done')
-          && payload.name
-          && payload.label
-        ) {
-          handlers.onTool?.({
-            status: payload.status,
-            name: payload.name,
-            label: payload.label,
-            ok: payload.ok,
-            summary: payload.summary,
-          });
-        }
-
-        if (payload.type === 'error') {
-          throw new Error(payload.error || 'Tutor chat failed.');
-        }
-
-        if (payload.type === 'done' && payload.message && payload.session) {
-          donePayload = { message: payload.message, session: payload.session };
-        }
-      }
-    }
-
-    if (!donePayload) {
-      throw new Error('Tutor chat stream ended unexpectedly.');
-    }
-
-    return donePayload;
+  // Reading
+  listReadingCategories: () => get<ReadingCategory[]>('/reading/categories'),
+  createReadingCategory: (name: string) => post<ReadingCategory>('/reading/categories', { name }),
+  deleteReadingCategory: (categoryId: string) => post<Removed>(`/reading/categories/${id(categoryId)}/delete`),
+  listReadingArticles: (categoryId?: string) => (
+    get<ReadingArticleSummary[]>('/reading/articles', categoryId ? { categoryId } : undefined)
+  ),
+  createReadingArticle: (payload: { categoryId?: string; title: string; content: string }) => (
+    post<ReadingArticle>('/reading/articles', { ...payload, categoryId: payload.categoryId || undefined })
+  ),
+  getReadingArticle: (articleId: string) => get<ReadingArticleBundle>(`/reading/articles/${id(articleId)}`),
+  resegmentReadingArticle: (articleId: string) => post<ReadingArticle>(`/reading/articles/${id(articleId)}/resegment`),
+  deleteReadingArticle: (articleId: string) => post<Removed>(`/reading/articles/${id(articleId)}/delete`),
+  addReadingMark: (
+    articleId: string,
+    payload: { kind: ReadingMarkKind; paragraphIndex: number; startOffset: number; endOffset: number },
+  ) => post<ReadingMark>(`/reading/articles/${id(articleId)}/marks`, payload),
+  updateReadingMarkNote: (markId: string, note: string) => post<ReadingMark>(`/reading/marks/${id(markId)}/note`, { note }),
+  deleteReadingMark: (markId: string) => post<Removed>(`/reading/marks/${id(markId)}/delete`),
+  clearReadingChat: (articleId: string) => post<ReadingChatState>(`/reading/articles/${id(articleId)}/chat/clear`),
+  async streamReadingChat(articleId: string, message: string, citations: string[], onDelta: (chunk: string) => void) {
+    const done = await postTextStream(
+      `/reading/articles/${id(articleId)}/chat/stream`,
+      { message, citations: citations.map((markId) => ({ markId })) },
+      onDelta,
+    );
+    return (done.article ?? null) as ReadingChatState | null;
   },
 };

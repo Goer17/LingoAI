@@ -1,17 +1,17 @@
 import { createRepairFillBlankPrompt } from '../prompts/repairFillBlankPrompt.js';
-import { generateFillBlankRepair } from './openaiService.js';
+import { generateFillBlankRepair } from './ai/llm.js';
 import type { QuizDraftQuestion } from '../types/models.js';
+import { collapseSpaces as normalizeSpaces, escapeRegExp } from '../utils/text.js';
+
+/**
+ * Blank placement for quiz questions. Fill-in-the-blank questions use a
+ * `[BLANK]` marker in `maskedSentence`; listening questions use a run of
+ * underscores. Both try cheap deterministic matches first and only then ask
+ * the repair model for the exact surface form ("handed out" for "hand out").
+ */
 
 const MIN_BLANK_LENGTH = 6;
 const MAX_RETRIES = 3;
-
-function normalizeSpaces(value: string) {
-  return value.trim().replace(/\s+/g, ' ');
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function maskByExactAnswer(sentence: string, answer: string) {
   const normalizedSentence = sentence;
@@ -152,56 +152,29 @@ export async function ensureFillBlankMaskedSentence(question: QuizDraftQuestion)
   const normalizedVariants = normalizeUnique([answer, ...(question.answerVariants ?? [])]);
   const normalizedCandidates = normalizeUnique(question.candidates ?? normalizedVariants);
 
-  if (
-    question.maskedSentence
-    && isValidModelMaskedSentence(sentence, normalizeSpaces(question.maskedSentence), answer)
-  ) {
-    return {
-      ...question,
-      sentence,
-      answer,
-      maskedSentence: normalizeSpaces(question.maskedSentence),
-      answerVariants: normalizedVariants,
-      candidates: normalizedCandidates.length > 0 ? normalizedCandidates : normalizedVariants,
-    };
+  const candidates = normalizedCandidates.length > 0 ? normalizedCandidates : normalizedVariants;
+  const withMask = (maskedSentence: string | undefined): QuizDraftQuestion => ({
+    ...question,
+    sentence,
+    answer,
+    maskedSentence,
+    answerVariants: normalizedVariants,
+    candidates,
+  });
+
+  const modelMask = question.maskedSentence ? normalizeSpaces(question.maskedSentence) : '';
+  if (modelMask && isValidModelMaskedSentence(sentence, modelMask, answer)) {
+    return withMask(modelMask);
   }
 
+  // The answer appears verbatim, or the model put underscores into the
+  // sentence itself, or a plain underscore mask can be built.
   const bracketBlank = buildBracketBlankSentence(sentence, answer);
-  if (bracketBlank) {
-    return {
-      ...question,
-      sentence,
-      answer,
-      maskedSentence: bracketBlank,
-      answerVariants: normalizedVariants,
-      candidates: normalizedCandidates.length > 0 ? normalizedCandidates : normalizedVariants,
-    };
-  }
-
-  // If the LLM put underscores into the sentence itself (instead of using
-  // a separate maskedSentence), extract the blank position from there.
-  const bracketBlankFromUnderscores = buildBracketBlankFromSentenceUnderscores(sentence, answer);
-  if (bracketBlankFromUnderscores) {
-    return {
-      ...question,
-      sentence,
-      answer,
-      maskedSentence: bracketBlankFromUnderscores,
-      answerVariants: normalizedVariants,
-      candidates: normalizedCandidates.length > 0 ? normalizedCandidates : normalizedVariants,
-    };
-  }
-
-  const exactMasked = maskByExactAnswer(sentence, answer);
-  if (exactMasked) {
-    return {
-      ...question,
-      sentence,
-      answer,
-      maskedSentence: exactMasked,
-      answerVariants: normalizedVariants,
-      candidates: normalizedCandidates.length > 0 ? normalizedCandidates : normalizedVariants,
-    };
+  const deterministic = bracketBlank
+    ?? buildBracketBlankFromSentenceUnderscores(sentence, answer)
+    ?? maskByExactAnswer(sentence, answer);
+  if (deterministic) {
+    return withMask(deterministic);
   }
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
@@ -231,14 +204,7 @@ export async function ensureFillBlankMaskedSentence(question: QuizDraftQuestion)
     }
   }
 
-  return {
-    ...question,
-    sentence,
-    answer,
-    maskedSentence: bracketBlank ?? question.maskedSentence,
-    answerVariants: normalizedVariants,
-    candidates: normalizedCandidates.length > 0 ? normalizedCandidates : normalizedVariants,
-  };
+  return withMask(question.maskedSentence);
 }
 
 function buildBeInflections(answer: string) {

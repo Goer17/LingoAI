@@ -13,7 +13,7 @@ export const useWritingStore = defineStore('writing', () => {
   const kind = ref<WritingTopicKind>('topic');
   const selectedId = ref('');
 
-  const items = computed(() => topics.value.filter((topic) => (topic.kind ?? 'topic') === kind.value));
+  const items = computed(() => topics.value.filter((topic) => topic.kind === kind.value));
   const selected = computed(() => items.value.find((topic) => topic.id === selectedId.value) ?? null);
 
   function replace(topic: WritingTopic) {
@@ -50,7 +50,7 @@ export const useWritingStore = defineStore('writing', () => {
     } else {
       replace(result.topic);
       // The title already existed under the other tab; follow it there.
-      kind.value = result.topic.kind ?? 'topic';
+      kind.value = result.topic.kind;
     }
 
     selectedId.value = result.topic.id;
@@ -78,7 +78,6 @@ export const useWritingStore = defineStore('writing', () => {
   }
 
   return {
-    topics,
     loading,
     kind,
     selectedId,

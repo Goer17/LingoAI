@@ -1,27 +1,18 @@
 import { quizAliasRepository, quizRepository } from '../db/repositories.js';
+import type { QuizQuestion, QuizSession, QuizSourceType } from '../types/models.js';
 import { createId } from '../utils/id.js';
-import { pickByFamiliarity } from '../utils/quizSelection.js';
-import type { QuizQuestion, QuizSession, QuizSourceType, VocabularyEntry } from '../types/models.js';
+import { normalizeKey } from '../utils/text.js';
 
-/** Two thirds of the quiz follows familiarity (weakest first), the rest is a
- *  random draw over the remaining notebook — see `pickByFamiliarity`. */
-export function pickQuizEntries(entries: VocabularyEntry[], limit = 10) {
-  return pickByFamiliarity(
-    entries.filter((entry) => !entry.known),
-    limit,
-  );
-}
-
-export function createQuizSession(questions: QuizQuestion[], sourceType: QuizSourceType = 'vocabulary_task') {
+export function createQuizSession(questions: QuizQuestion[], sourceType: QuizSourceType, extra: Partial<QuizSession> = {}) {
   const session: QuizSession = {
     id: createId('quiz'),
     createdAt: new Date().toISOString(),
-    questionIds: questions.map((question) => question.id),
     questions,
     currentIndex: 0,
     sourceType,
     answers: [],
     completed: false,
+    ...extra,
   };
 
   quizRepository.save(session);
@@ -29,177 +20,97 @@ export function createQuizSession(questions: QuizQuestion[], sourceType: QuizSou
 }
 
 export function getQuizSession(id: string) {
-  const session = quizRepository.getById(id);
-  if (!session) {
-    return null;
-  }
-
-  const sourceType: QuizSourceType = session.sourceType === 'mistake_review'
-    ? 'mistake_review'
-    : session.sourceType === 'listening_task'
-      ? 'listening_task'
-      : session.sourceType === 'expression_task'
-        ? 'expression_task'
-        : 'vocabulary_task';
-
-  return {
-    ...session,
-    sourceType,
-  };
+  return quizRepository.getById(id);
 }
 
-/** Persist an updated session (used when Retry back-fills question assets). */
-export function updateQuizSession(session: QuizSession) {
+export function saveQuizSession(session: QuizSession) {
   quizRepository.save(session);
   return session;
 }
 
-export function normalizeQuizResponse(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-/** Stable content key so an alias learned in one quiz applies to the same
- *  question content in a future quiz (question ids change every session). */
-export function quizAnswerKey(question: Pick<QuizQuestion, 'type' | 'word' | 'sentence' | 'answer'>): string {
-  return [question.type, question.word, question.sentence, question.answer]
-    .map(normalizeQuizResponse)
-    .join('\u0000');
-}
-
-/** Persist an answer accepted through appeal so auto-grading accepts it next time. */
-export function rememberAcceptedQuizAnswer(question: QuizQuestion, response: string): void {
-  const normalized = normalizeQuizResponse(response);
-  if (!normalized) return;
-  quizAliasRepository.add(quizAnswerKey(question), response.trim(), normalized);
-}
-
-/** Also expose the accepted answer on the current question for immediate reuse. */
-export function addQuizAnswerVariant(
-  id: string,
-  questionId: string,
-  response: string,
-): QuizSession | null {
-  const session = getQuizSession(id);
-  if (!session) return null;
-  const question = session.questions.find((item) => item.id === questionId);
-  if (!question) return session;
-  const normalized = normalizeQuizResponse(response);
-  if (!normalized) return session;
-  const existing = [question.answer, ...(question.answerVariants ?? [])]
-    .map(normalizeQuizResponse);
-  if (existing.includes(normalized)) return session;
-  const updated: QuizSession = {
+/** Apply `update` to one question of a stored session and persist it. */
+export function updateQuizQuestion(session: QuizSession, questionId: string, update: (question: QuizQuestion) => QuizQuestion) {
+  return saveQuizSession({
     ...session,
-    questions: session.questions.map((item) => (
-      item.id === questionId
-        ? { ...item, answerVariants: [...(item.answerVariants ?? []), response.trim()] }
-        : item
-    )),
-  };
-  quizRepository.save(updated);
-  return updated;
-}
-
-export function submitQuizAnswer(
-  id: string,
-  payload: { questionId: string; response: string },
-  options?: { isCorrect?: boolean; reason?: string; corrected?: string },
-): QuizSession | null {
-  const session = getQuizSession(id);
-  if (!session) {
-    return null;
-  }
-
-  const question = session.questions.find((item) => item.id === payload.questionId);
-  if (!question) {
-    return session;
-  }
-
-  const alreadyAnswered = session.answers.some((item) => item.questionId === payload.questionId);
-  if (alreadyAnswered) {
-    return session;
-  }
-
-  const normalizedAnswer = normalizeQuizResponse(payload.response);
-  const expectedSet = new Set([
-    normalizeQuizResponse(question.answer),
-    ...(question.answerVariants ?? []).map(normalizeQuizResponse),
-    ...quizAliasRepository.listForQuestion(quizAnswerKey(question)).map(normalizeQuizResponse),
-  ]);
-  // Translation questions are marked by the model; everything else by comparison.
-  const isCorrect = options?.isCorrect ?? expectedSet.has(normalizedAnswer);
-
-  const nextAnswers = [
-    ...session.answers,
-    {
-      questionId: payload.questionId,
-      response: payload.response,
-      isCorrect,
-      ...(options?.reason ? { reason: options.reason } : {}),
-      ...(options?.corrected ? { corrected: options.corrected } : {}),
-    },
-  ];
-
-  const updated: QuizSession = {
-    ...session,
-    answers: nextAnswers,
-    currentIndex: Math.min(session.currentIndex + 1, session.questions.length),
-    completed: nextAnswers.length >= session.questions.length,
-  };
-
-  quizRepository.save(updated);
-  return updated;
+    questions: session.questions.map((question) => (question.id === questionId ? update(question) : question)),
+  });
 }
 
 /**
- * Re-grade an already submitted answer after a successful learner appeal.
- * Only the stored correctness flag changes; the submitted response and the
- * session's progress stay untouched.
+ * Content key so an answer accepted in one quiz applies to the same question
+ * in later quizzes (question ids change every session).
  */
-export function setQuizAnswerCorrectness(
-  id: string,
-  questionId: string,
-  isCorrect: boolean,
-): QuizSession | null {
-  const session = getQuizSession(id);
-  if (!session) {
-    return null;
-  }
+function answerKey(question: Pick<QuizQuestion, 'type' | 'word' | 'sentence' | 'answer'>) {
+  return [question.type, question.word, question.sentence, question.answer].map(normalizeKey).join('\u0000');
+}
 
-  const hasAnswer = session.answers.some((item) => item.questionId === questionId);
-  if (!hasAnswer) {
+/**
+ * Accept `response` for this question from now on: stored as an alias for
+ * future quizzes and added to the current question's variants.
+ */
+export function acceptAnswerVariant(session: QuizSession, question: QuizQuestion, response: string) {
+  const normalized = normalizeKey(response);
+  if (!normalized) {
     return session;
   }
 
-  const updated: QuizSession = {
-    ...session,
-    answers: session.answers.map((item) => (
-      item.questionId === questionId ? { ...item, isCorrect } : item
-    )),
-  };
-
-  quizRepository.save(updated);
-  return updated;
+  quizAliasRepository.add(answerKey(question), response.trim(), normalized);
+  const known = [question.answer, ...(question.answerVariants ?? [])].map(normalizeKey);
+  if (known.includes(normalized)) {
+    return session;
+  }
+  return updateQuizQuestion(session, question.id, (item) => ({
+    ...item,
+    answerVariants: [...(item.answerVariants ?? []), response.trim()],
+  }));
 }
 
-/** Persist a freshly regenerated illustration on a quiz question. */
-export function setQuizQuestionImage(
-  id: string,
-  questionId: string,
-  imageUrl: string,
-): QuizSession | null {
-  const session = getQuizSession(id);
-  if (!session) {
-    return null;
+export interface AnswerVerdict {
+  isCorrect: boolean;
+  reason?: string;
+  corrected?: string;
+}
+
+/**
+ * Record an answer. Without a `verdict` (translation questions bring the
+ * model's) the response is compared with the answer, its variants and the
+ * aliases learned from earlier appeals. Re-answering is ignored.
+ */
+export function recordAnswer(session: QuizSession, question: QuizQuestion, response: string, verdict?: AnswerVerdict) {
+  if (session.answers.some((item) => item.questionId === question.id)) {
+    return session;
   }
 
-  const updated: QuizSession = {
-    ...session,
-    questions: session.questions.map((question) => (
-      question.id === questionId ? { ...question, imageUrl } : question
-    )),
-  };
+  const accepted = new Set([
+    question.answer,
+    ...(question.answerVariants ?? []),
+    ...quizAliasRepository.listForQuestion(answerKey(question)),
+  ].map(normalizeKey));
+  const isCorrect = verdict?.isCorrect ?? accepted.has(normalizeKey(response));
 
-  quizRepository.save(updated);
-  return updated;
+  const answers = [
+    ...session.answers,
+    {
+      questionId: question.id,
+      response,
+      isCorrect,
+      ...(verdict?.reason ? { reason: verdict.reason } : {}),
+      ...(verdict?.corrected ? { corrected: verdict.corrected } : {}),
+    },
+  ];
+
+  return saveQuizSession({
+    ...session,
+    answers,
+    currentIndex: Math.min(session.currentIndex + 1, session.questions.length),
+    completed: answers.length >= session.questions.length,
+  });
+}
+
+/** Flip a submitted answer to correct after a successful appeal. */
+export function markAnswerCorrect(session: QuizSession, questionId: string) {
+  return saveQuizSession({
+    ...session,
+    answers: session.answers.map((item) => (item.questionId === questionId ? { ...item, isCorrect: true } : item)),
+  });
 }

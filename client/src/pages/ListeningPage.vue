@@ -10,9 +10,9 @@
         <div class="group-selector">
           <label class="field" style="margin-bottom: 0;">
             <span>Group</span>
-            <select v-model="activeGroupId" @change="onGroupChange">
-              <option v-for="g in store.listeningGroups" :key="g.id" :value="g.id">
-                {{ g.name }}
+            <select v-model="activeGroupId">
+              <option v-for="group in store.groups" :key="group.id" :value="group.id">
+                {{ group.name }}
               </option>
             </select>
           </label>
@@ -33,7 +33,7 @@
           </button>
         </form>
         <button
-          v-if="activeGroup && activeGroup.name !== 'Default'"
+          v-if="store.selectedGroup && store.selectedGroup.name !== 'Default'"
           class="button button-secondary delete-group-btn"
           type="button"
           :class="{ confirm: deleteGroupConfirm }"
@@ -64,33 +64,37 @@
         <div class="card list-card">
           <div class="inline-heading">
             <h3>Sentence Bank</h3>
-            <span class="muted-text">{{ store.listeningItems.length }} items</span>
+            <span class="muted-text">{{ store.items.length }} items</span>
           </div>
 
-          <p v-if="store.listeningItems.length === 0" class="empty-copy">No listening sentences yet{{ activeGroup ? ' in this group' : '' }}.</p>
+          <p v-if="store.items.length === 0" class="empty-copy">
+            No listening sentences yet{{ store.selectedGroup ? ' in this group' : '' }}.
+          </p>
 
           <div v-else class="list-scroller">
             <button
-              v-for="item in store.listeningItems"
+              v-for="item in store.items"
               :key="item.id"
               class="word-row"
-              :class="{ active: store.selectedListeningId === item.id }"
+              :class="{ active: store.selectedId === item.id }"
               type="button"
-              @click="store.selectListening(item.id)"
+              @click="store.select(item.id)"
             >
               <div class="task-main sentence-item-main">
                 <p class="sentence-item-text">{{ item.sentence }}</p>
-                <p class="muted-text sentence-item-familiarity">{{ item.known ? 'Known' : `Familiarity: ${item.familiarity}` }}</p>
+                <p class="muted-text sentence-item-familiarity">
+                  {{ item.known ? 'Known' : `Familiarity: ${item.familiarity}` }}
+                </p>
               </div>
             </button>
           </div>
         </div>
         <SentenceDetailPanel
-          :sentence="store.selectedListening"
+          :sentence="store.selected"
           :loading="chatLoading"
           editable
           @play-audio="playSelectedSentence"
-          @regenerate-audio="regenerateListeningAudio"
+          @regenerate-audio="regenerateSelectedAudio"
           @save-note="handleSaveNote"
           @send-chat="handleSendChat"
           @clear-chat="handleClearChat"
@@ -110,18 +114,18 @@
           class="button button-primary"
           type="button"
           :disabled="taskLoading"
-          @click="startLearning"
+          @click="startLearning()"
         >
           {{ taskLoading ? 'Preparing...' : 'Practice (All)' }}
         </button>
         <button
-          v-if="store.listeningItems.length > 0"
+          v-if="store.items.length > 0"
           class="button button-secondary"
           type="button"
           :disabled="taskLoading"
-          @click="startLearningInGroup"
+          @click="startLearning(store.selectedGroupId)"
         >
-          {{ taskLoading ? 'Preparing...' : `Practice (${activeGroup?.name ?? 'Group'})` }}
+          {{ taskLoading ? 'Preparing...' : `Practice (${store.selectedGroup?.name ?? 'Group'})` }}
         </button>
       </div>
     </div>
@@ -129,14 +133,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import SentenceDetailPanel from '@/components/SentenceDetailPanel.vue';
-import { useVocabularyStore } from '@/stores/vocabulary';
-import { api } from '@/services/api';
-import { buildMediaUrl, clearCachedMediaUrl, getStoredMediaAudioUrl } from '@/utils/audioCache';
+import { useListeningStore } from '@/stores/listening';
+import { useTasksStore } from '@/stores/tasks';
+import { freshUrl, playAudio } from '@/utils/audio';
 
-const store = useVocabularyStore();
+const store = useListeningStore();
+const tasksStore = useTasksStore();
 const router = useRouter();
 const sentenceInput = ref('');
 const error = ref('');
@@ -147,29 +152,23 @@ const chatLoading = ref(false);
 const creatingGroup = ref(false);
 const deleteGroupConfirm = ref(false);
 const newGroupName = ref('');
-const audioVersions = reactive<Record<string, number>>({});
 
 const activeGroupId = computed({
-  get: () => store.selectedListeningGroupId,
-  set: (val: string) => { store.selectListeningGroup(val); },
+  get: () => store.selectedGroupId,
+  set: (id: string) => {
+    deleteGroupConfirm.value = false;
+    void store.selectGroup(id);
+  },
 });
-
-const activeGroup = computed(() => (
-  store.listeningGroups.find((g) => g.id === store.selectedListeningGroupId) ?? null
-));
 
 onMounted(async () => {
   try {
-    await store.fetchListeningGroups();
-    await store.fetchListening();
+    await store.fetchGroups();
+    await store.fetchItems();
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to load listening sentences.';
   }
 });
-
-function onGroupChange() {
-  store.selectListening(store.listeningItems[0]?.id ?? '');
-}
 
 async function handleCreateGroup() {
   const name = newGroupName.value.trim();
@@ -181,7 +180,7 @@ async function handleCreateGroup() {
   message.value = '';
   creatingGroup.value = true;
   try {
-    const data = await store.createListeningGroup(name);
+    const data = await store.createGroup(name);
     message.value = data.created ? `Group "${data.group.name}" created.` : `Group "${data.group.name}" already exists.`;
     newGroupName.value = '';
   } catch (err) {
@@ -192,19 +191,19 @@ async function handleCreateGroup() {
 }
 
 async function handleDeleteGroupClick() {
-  if (deleteGroupConfirm.value) {
-    error.value = '';
-    try {
-      await store.deleteListeningGroup(store.selectedListeningGroupId);
-      message.value = 'Group deleted. Sentences moved to Default.';
-      deleteGroupConfirm.value = false;
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to delete group.';
-    }
+  if (!deleteGroupConfirm.value) {
+    deleteGroupConfirm.value = true;
     return;
   }
 
-  deleteGroupConfirm.value = true;
+  error.value = '';
+  try {
+    await store.deleteGroup(store.selectedGroupId);
+    message.value = 'Group deleted. Sentences moved to Default.';
+    deleteGroupConfirm.value = false;
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Failed to delete group.';
+  }
 }
 
 async function handleAddSentence() {
@@ -217,7 +216,7 @@ async function handleAddSentence() {
   message.value = '';
   adding.value = true;
   try {
-    const data = await store.addListeningSentence(sentence);
+    const data = await store.addSentence(sentence);
     message.value = data.created ? 'Sentence added.' : 'Sentence already exists.';
     sentenceInput.value = '';
   } catch (err) {
@@ -227,60 +226,41 @@ async function handleAddSentence() {
   }
 }
 
-async function playSentence(id: string, audioFile?: string) {
+async function playSelectedSentence() {
+  const sentence = store.selected;
+  if (!sentence) {
+    return;
+  }
+
   error.value = '';
   try {
-    const version = audioVersions[id];
-    let audioUrl: string;
-    if (version && audioFile) {
-      audioUrl = buildMediaUrl(audioFile, version);
-    } else {
-      const directUrl = getStoredMediaAudioUrl(audioFile);
-      audioUrl = directUrl || await store.ensureListeningAudio(id);
-    }
-    const audio = new Audio(audioUrl);
-    await audio.play();
+    await playAudio(await store.audioUrl(sentence.id));
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Audio playback failed.';
   }
 }
 
-async function playSelectedSentence() {
-  const sentence = store.selectedListening;
+async function regenerateSelectedAudio() {
+  const sentence = store.selected;
   if (!sentence) {
     return;
   }
 
-  await playSentence(sentence.id, sentence.audioFile);
-}
-
-async function regenerateListeningAudio() {
   error.value = '';
-  const sentence = store.selectedListening;
-  if (!sentence) {
-    return;
-  }
-
   try {
-    const { audioFile } = await api.regenerateListeningAudio(sentence.id);
-    sentence.audioFile = audioFile;
-    if (audioFile) {
-      clearCachedMediaUrl(audioFile);
-      const version = (audioVersions[sentence.id] ?? 0) + 1;
-      audioVersions[sentence.id] = version;
-      const audioUrl = buildMediaUrl(audioFile, version);
-      const audio = new Audio(audioUrl);
-      await audio.play();
-    }
+    await playAudio(freshUrl(await store.audioUrl(sentence.id, true)));
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Audio regeneration failed.';
   }
 }
 
 async function handleSaveNote(note: string) {
+  if (!store.selectedId) {
+    return;
+  }
   error.value = '';
   try {
-    await store.updateListeningNote(note);
+    await store.saveNote(store.selectedId, note);
     message.value = 'Note saved.';
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to save note.';
@@ -291,7 +271,7 @@ async function handleSendChat(messageInput: string) {
   error.value = '';
   chatLoading.value = true;
   try {
-    await store.sendListeningChatMessage(messageInput);
+    await store.sendChatMessage(messageInput);
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Chat failed.';
   } finally {
@@ -302,7 +282,7 @@ async function handleSendChat(messageInput: string) {
 async function handleClearChat() {
   error.value = '';
   try {
-    await store.clearListeningChatHistory();
+    await store.clearChatHistory();
     message.value = 'Tutor chat cleared.';
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to clear chat.';
@@ -310,10 +290,13 @@ async function handleClearChat() {
 }
 
 async function handleUpdateSentence(sentence: string) {
+  if (!store.selectedId) {
+    return;
+  }
   error.value = '';
   message.value = '';
   try {
-    await store.updateListeningSentenceText(sentence);
+    await store.updateSentence(store.selectedId, sentence);
     message.value = 'Sentence updated.';
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to update sentence.';
@@ -324,34 +307,21 @@ async function handleDeleteSentence(id: string) {
   error.value = '';
   message.value = '';
   try {
-    await store.deleteListeningSentence(id);
+    await store.deleteSentence(id);
     message.value = 'Sentence deleted.';
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to delete sentence.';
   }
 }
 
-async function startLearning() {
+async function startLearning(groupId?: string) {
   error.value = '';
   taskLoading.value = true;
   try {
-    await store.createListeningTask();
+    await tasksStore.createListeningTask(groupId);
     await router.push('/tasks');
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to create listening task.';
-  } finally {
-    taskLoading.value = false;
-  }
-}
-
-async function startLearningInGroup() {
-  error.value = '';
-  taskLoading.value = true;
-  try {
-    await store.createListeningTaskForGroup(store.selectedListeningGroupId);
-    await router.push('/tasks');
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to create listening task for group.';
   } finally {
     taskLoading.value = false;
   }

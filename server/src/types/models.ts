@@ -38,6 +38,8 @@ export interface VocabularyEntry {
   chatHistory: ChatMessage[];
 }
 
+export type ModelCategory = 'language' | 'audio' | 'image';
+
 export interface SettingsModelEntry {
   id: string;
   baseUrl: string;
@@ -55,26 +57,21 @@ export interface SettingsModelCategory {
 }
 
 export interface Settings {
-  models: {
-    language: SettingsModelCategory;
-    audio: SettingsModelCategory;
-    image: SettingsModelCategory;
-  };
+  models: Record<ModelCategory, SettingsModelCategory>;
   /** When enabled, newly added vocabulary words are queued to generate
    *  images for their example sentences automatically. */
-  autoImageGeneration?: boolean;
-  /** Max question count per generated quiz, by category. Defaults to 10. */
-  quizMaxQuestions?: {
+  autoImageGeneration: boolean;
+  /** Max question count per generated quiz, by category (1-50, default 10). */
+  quizMaxQuestions: {
     vocabulary: number;
     listening: number;
   };
-  /** When enabled, a vocabulary quiz + a listening quiz (random topic) are
-   *  auto-created every day at 06:00 local time. Expression is not covered yet. */
-  autoDailyQuiz?: boolean;
+  /** Auto-create the daily vocabulary / listening / expression tasks at 06:00. */
+  autoDailyQuiz: boolean;
   /** Play a short correct/incorrect cue when a quiz answer is submitted. */
-  quizFeedbackSound?: boolean;
-  /** Translation questions per Expression practice round (default 20). */
-  expressionMaxQuestions?: number;
+  quizFeedbackSound: boolean;
+  /** Translation questions per Expression practice round (1-50, default 20). */
+  expressionMaxQuestions: number;
   updatedAt: string | null;
 }
 
@@ -100,23 +97,12 @@ export interface QuizBlank {
   answer: string;
 }
 
-export interface QuizDraftQuestion {
-  type: QuizType;
-  word: string;
-  sentence: string;
-  maskedSentence?: string;
-  answer: string;
-  answerVariants?: string[];
-  candidates?: string[];
-  ttsText?: string;
-  imageUrl?: string;
-  blanks?: QuizBlank[];
-}
+/** A question before it is stored in a session (no id yet). */
+export type QuizDraftQuestion = Omit<QuizQuestion, 'id' | 'mistakeId'>;
 
 export interface QuizSession {
   id: string;
   createdAt: string;
-  questionIds: string[];
   questions: QuizQuestion[];
   currentIndex: number;
   sourceType: QuizSourceType;
@@ -131,6 +117,8 @@ export interface QuizSession {
   completed: boolean;
   /** Expression practice: the notes this session drills, for familiarity. */
   expressionTopicIds?: string[];
+  /** Expression practice: the round the questions came from. */
+  expressionRoundId?: string;
 }
 
 export interface LearningTask {
@@ -149,7 +137,6 @@ export interface LearningTask {
   dailyDate?: string;
   /** Expression practice: the generated round this task points at. */
   roundId?: string;
-  scenario?: ScenarioData | null;
 }
 
 export interface MistakeEntry {
@@ -164,13 +151,6 @@ export interface MistakeEntry {
   audioUrl?: string;
   imageUrl?: string;
   blanks?: QuizBlank[];
-  /** Where the entry came from; translation drills are not quiz questions. */
-  source?: 'quiz' | 'expression';
-  /** Translation drills: the Chinese prompt and what the learner wrote. */
-  chinese?: string;
-  learnerAnswer?: string;
-  corrected?: string;
-  reason?: string;
 }
 
 export interface SearchResult {
@@ -215,15 +195,6 @@ export interface SentenceImage {
   updatedAt: string;
 }
 
-export interface WritingKnowledgePoint {
-  id: string;
-  title: string;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
-  chatHistory: ChatMessage[];
-}
-
 export type WritingTopicKind = 'grammar' | 'topic';
 
 export interface ExpressionQuestion {
@@ -232,10 +203,8 @@ export interface ExpressionQuestion {
   chinese: string;
   /** Reference English answer the judge compares against. */
   reference: string;
-  answer?: string;
+  /** Set when the round's quiz session is finished. */
   isCorrect?: boolean;
-  reason?: string;
-  corrected?: string;
 }
 
 export interface ExpressionRound {
@@ -243,15 +212,10 @@ export interface ExpressionRound {
   topicIds: string[];
   topicTitles: string[];
   topicKinds: WritingTopicKind[];
-  source: 'manual' | 'daily' | 'mistake_review';
+  source: 'manual' | 'daily';
   createdAt: string;
   completedAt?: string;
   questions: ExpressionQuestion[];
-  /** correct / total, 0-1, set when the round is finished. */
-  accuracy?: number;
-  familiarityBefore?: number;
-  familiarityAfter?: number;
-  knownAfter?: boolean;
 }
 
 export interface WritingTopic {
@@ -263,33 +227,10 @@ export interface WritingTopic {
   note: string;
   createdAt: string;
   updatedAt: string;
-  /** Legacy knowledge points. Merged into `note` once, then no longer edited. */
-  knowledgePoints: WritingKnowledgePoint[];
   /** 0-16 practice level; see expressionPracticeService for the bump rules. */
   familiarity: number;
   /** Set once familiarity passes 16: no longer picked for practice. */
   known?: boolean;
-}
-
-export interface ScenarioObjective {
-  id: string;
-  description: string;
-}
-
-export interface ScenarioData {
-  topicId: string;
-  topicTitle: string;
-  setting: string;
-  userRole: string;
-  assistantRole: string;
-  objectives: ScenarioObjective[];
-}
-
-export interface ScenarioSummary {
-  overallAssessment: string;
-  objectiveResults: Array<{ objective: string; feedback: string }>;
-  expressionSuggestions: string[];
-  encouragement: string;
 }
 
 export interface TutorSession {
@@ -301,18 +242,6 @@ export interface TutorSession {
   messageCount: number;
   /** First line of the latest message, for the session list. */
   preview: string;
-}
-
-export type TutorMemoryKind = 'note' | 'preference' | 'goal' | 'progress';
-
-export interface TutorMemory {
-  id: string;
-  kind: TutorMemoryKind;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
-  /** Session that produced the memory (absent for manually added notes). */
-  sessionId?: string;
 }
 
 /** Compact trace of one tool call, shown under the assistant reply and
@@ -330,14 +259,6 @@ export interface TutorMessage {
   content: string;
   createdAt: string;
   toolCalls?: TutorToolTrace[];
-}
-
-export interface PolishResult {
-  index: number;
-  original: string;
-  polished: string;
-  isPerfect: boolean;
-  explanation: string;
 }
 
 export interface ReadingCategory {

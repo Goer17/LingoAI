@@ -1,19 +1,18 @@
 import { tutorMessageRepository, tutorSessionRepository } from '../db/repositories.js';
 import { createTutorPrompt } from '../prompts/tutorPrompt.js';
-import type { AgentMessage, AgentToolCall } from './openaiService.js';
-import { streamAgentCompletion } from './openaiService.js';
-import type { TutorToolContext } from './tutorTools.js';
+import { streamAgentCompletion, type AgentMessage, type AgentToolCall } from './ai/llm.js';
 import { getTutorTool, tutorToolDefinitions } from './tutorTools.js';
 import { listListeningEntries, listListeningGroups } from './listeningService.js';
 import { listVocabulary } from './vocabularyService.js';
 import { createId } from '../utils/id.js';
+import { truncate } from '../utils/text.js';
 import type {
   TutorMessage,
   TutorSession,
   TutorToolTrace,
 } from '../types/models.js';
 
-export const DEFAULT_TUTOR_TITLE = 'New chat';
+const DEFAULT_TUTOR_TITLE = 'New chat';
 
 /** How many past messages are replayed to the model. Older turns stay in the
  *  database and remain visible in the transcript. */
@@ -23,7 +22,7 @@ const HISTORY_LIMIT = 40;
 const MAX_TOOL_ROUNDS = 6;
 const MAX_TOOL_RESULT_CHARS = 8000;
 
-export type TutorStreamEvent =
+type TutorStreamEvent =
   | { type: 'delta'; content: string }
   | { type: 'thinking'; status: 'start' | 'done' }
   | { type: 'thinking'; status: 'delta'; content: string }
@@ -38,13 +37,6 @@ export type TutorStreamEvent =
 
 type TutorEmitter = (event: TutorStreamEvent) => void;
 
-function deriveTitle(message: string) {
-  const compact = message.trim().replace(/\s+/g, ' ');
-  if (compact.length <= 60) {
-    return compact;
-  }
-  return `${compact.slice(0, 59)}…`;
-}
 
 function touchSession(session: TutorSession, patch: Partial<Pick<TutorSession, 'title' | 'updatedAt'>> = {}) {
   const updated: TutorSession = {
@@ -84,16 +76,6 @@ export function createTutorSession(title?: string) {
   };
   tutorSessionRepository.save(session);
   return session;
-}
-
-export function renameTutorSession(id: string, title: string) {
-  const session = tutorSessionRepository.getById(id);
-  if (!session) {
-    return null;
-  }
-
-  touchSession(session, { title: title.trim() || DEFAULT_TUTOR_TITLE });
-  return tutorSessionRepository.getById(id);
 }
 
 export function deleteTutorSession(id: string) {
@@ -145,7 +127,6 @@ function toolResultText(outcome: unknown) {
 
 async function runTool(
   call: AgentToolCall,
-  context: TutorToolContext,
   emit: TutorEmitter,
   traces: TutorToolTrace[],
 ) {
@@ -173,7 +154,7 @@ async function runTool(
   }
 
   try {
-    const outcome = await tool.execute(args, context);
+    const outcome = await tool.execute(args);
     const trace: TutorToolTrace = { name: call.name, label, ok: true, summary: outcome.summary };
     traces.push(trace);
     emit({ type: 'tool', status: 'done', name: call.name, label, ok: true, summary: outcome.summary });
@@ -190,8 +171,8 @@ async function runTool(
 /**
  * Run one tutor turn: persist the user message, stream the agent loop
  * (model → tools → model → …), then persist and return the assistant reply.
- * `emit` receives text deltas and tool lifecycle events; the caller is
- * responsible for persisting nothing and for the final `done` SSE frame.
+ * `emit` receives text deltas, thinking and tool lifecycle events; the caller
+ * sends the final `done` SSE frame.
  */
 export async function streamTutorReply(
   sessionId: string,
@@ -219,12 +200,11 @@ export async function streamTutorReply(
 
   session = touchSession(session, {
     updatedAt: now,
-    ...(session.title === DEFAULT_TUTOR_TITLE ? { title: deriveTitle(message) } : {}),
+    ...(session.title === DEFAULT_TUTOR_TITLE ? { title: truncate(message, 60) } : {}),
   });
 
   const working = buildAgentMessages(sessionId, message);
   const traces: TutorToolTrace[] = [];
-  const context: TutorToolContext = { sessionId };
   let fullContent = '';
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
@@ -246,17 +226,13 @@ export async function streamTutorReply(
 
     let result: Awaited<ReturnType<typeof streamAgentCompletion>>;
     try {
-      result = await streamAgentCompletion(
-        working,
-        tools,
-        (chunk) => {
+      result = await streamAgentCompletion(working, tools, {
+        onDelta: (chunk) => {
           stopThinking();
           emit({ type: 'delta', content: chunk });
         },
-        (chunk) => {
-          emit({ type: 'thinking', status: 'delta', content: chunk });
-        },
-      );
+        onThinking: (chunk) => emit({ type: 'thinking', status: 'delta', content: chunk }),
+      });
     } finally {
       stopThinking();
     }
@@ -280,7 +256,7 @@ export async function streamTutorReply(
     });
 
     for (const call of result.toolCalls) {
-      const { content } = await runTool(call, context, emit, traces);
+      const { content } = await runTool(call, emit, traces);
       working.push({
         role: 'tool',
         tool_call_id: call.id,

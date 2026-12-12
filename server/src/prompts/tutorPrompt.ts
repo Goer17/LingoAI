@@ -1,5 +1,6 @@
 import { LISTENING_MAX_FAMILIARITY, VOCABULARY_MAX_FAMILIARITY } from '../config/familiarity.js';
 import type { ListeningEntry, ListeningGroup, VocabularyEntry } from '../types/models.js';
+import { truncate } from '../utils/text.js';
 
 const WEAK_WORD_LIMIT = 20;
 
@@ -9,15 +10,6 @@ interface TutorPromptInput {
   listeningGroups: ListeningGroup[];
 }
 
-function formatDate(iso: string) {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toISOString().slice(0, 10);
-}
-
-function truncate(value: string, max: number) {
-  const trimmed = value.trim().replace(/\s+/g, ' ');
-  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}…`;
-}
 
 function describeVocabulary(entries: VocabularyEntry[]) {
   if (entries.length === 0) {

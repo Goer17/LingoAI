@@ -9,7 +9,7 @@
       :result="store.searchResult"
       :show-chinese="showChinese"
       :saving="store.savingWord"
-      :has-common-audio="!!searchCommonUrl"
+      :has-common-audio="Boolean(searchCommonUrl)"
       @save="handleSaveWord"
       @toggle-translation="showChinese = !showChinese"
       @play-audio="playSearchAudio"
@@ -22,7 +22,7 @@
         :word="store.selectedWord"
         :show-chinese="showChinese"
         :loading="chatLoading"
-        :has-common-audio="!!wordCommonUrl"
+        :has-common-audio="Boolean(wordCommonUrl)"
         @toggle-translation="showChinese = !showChinese"
         @play-audio="playWordAudio"
         @regenerate-audio="regenerateWordAudio"
@@ -46,17 +46,19 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import SearchBar from '@/components/SearchBar.vue';
 import SearchResultCard from '@/components/SearchResultCard.vue';
 import WordDetailPanel from '@/components/WordDetailPanel.vue';
 import WordList from '@/components/WordList.vue';
-import { useVocabularyStore } from '@/stores/vocabulary';
 import { api } from '@/services/api';
-import { buildMediaUrl, clearCachedAudioUrl, clearCachedMediaUrl, getAudioUrl, getStoredMediaAudioUrl } from '@/utils/audioCache';
+import { useTasksStore } from '@/stores/tasks';
+import { useVocabularyStore } from '@/stores/vocabulary';
+import { freshUrl, getSpeechUrl, playAudio, regenerateSpeechUrl } from '@/utils/audio';
 
 const store = useVocabularyStore();
+const tasksStore = useTasksStore();
 const router = useRouter();
 const query = ref('');
 const error = ref('');
@@ -64,49 +66,33 @@ const message = ref('');
 const showChinese = ref(false);
 const chatLoading = ref(false);
 const quizLoading = ref(false);
-const audioVersions = reactive<Record<string, number>>({});
 const searchCommonUrl = ref<string | null>(null);
 const wordCommonUrl = ref<string | null>(null);
 
-async function refreshSearchCommonAudio() {
-  const result = store.searchResult;
-  if (!result || !result.found) {
-    searchCommonUrl.value = null;
-    return;
+async function lookupCommonAudio(text: string | undefined): Promise<string | null> {
+  if (!text) {
+    return null;
   }
-
   try {
-    const { audioUrl } = await api.hasCommonAudio(result.text);
-    searchCommonUrl.value = audioUrl;
+    return (await api.getCommonAudio(text)).audioUrl;
   } catch {
-    searchCommonUrl.value = null;
-  }
-}
-
-async function refreshWordCommonAudio() {
-  const word = store.selectedWord;
-  if (!word) {
-    wordCommonUrl.value = null;
-    return;
-  }
-
-  try {
-    const { audioUrl } = await api.hasCommonAudio(word.text);
-    wordCommonUrl.value = audioUrl;
-  } catch {
-    wordCommonUrl.value = null;
+    return null;
   }
 }
 
 watch(
   () => store.searchResult,
-  () => void refreshSearchCommonAudio(),
+  async (result) => {
+    searchCommonUrl.value = result?.found ? await lookupCommonAudio(result.text) : null;
+  },
   { immediate: true },
 );
 
 watch(
   () => store.selectedWord?.id,
-  () => void refreshWordCommonAudio(),
+  async () => {
+    wordCommonUrl.value = await lookupCommonAudio(store.selectedWord?.text);
+  },
   { immediate: true },
 );
 
@@ -120,8 +106,7 @@ onMounted(async () => {
 
 async function fetchSuggestions(prefix: string): Promise<string[]> {
   try {
-    const { suggestions } = await api.suggestWords(prefix);
-    return suggestions;
+    return (await api.suggestWords(prefix)).suggestions;
   } catch {
     return [];
   }
@@ -149,9 +134,12 @@ async function handleSaveWord() {
 }
 
 async function handleSaveNote(note: string) {
+  if (!store.selectedId) {
+    return;
+  }
   error.value = '';
   try {
-    await store.updateNote(note);
+    await store.saveNote(store.selectedId, note);
     message.value = 'Note saved.';
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to save note.';
@@ -194,9 +182,7 @@ async function handleDeleteWord(id: string) {
 async function playSearchAudio(input: string) {
   error.value = '';
   try {
-    const audioUrl = searchCommonUrl.value ?? await getAudioUrl(input);
-    const audio = new Audio(audioUrl);
-    await audio.play();
+    await playAudio(searchCommonUrl.value ?? await getSpeechUrl(input));
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Audio playback failed.';
   }
@@ -205,62 +191,35 @@ async function playSearchAudio(input: string) {
 async function regenerateSearchAudio(input: string) {
   error.value = '';
   try {
-    clearCachedAudioUrl(input);
-    const { audioUrl } = await api.regenerateAudio(input);
-    const audio = new Audio(audioUrl);
-    await audio.play();
+    await playAudio(await regenerateSpeechUrl(input));
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Audio regeneration failed.';
   }
 }
 
 async function playWordAudio() {
-  error.value = '';
   const word = store.selectedWord;
   if (!word) {
     return;
   }
 
+  error.value = '';
   try {
-    if (wordCommonUrl.value) {
-      const audio = new Audio(wordCommonUrl.value);
-      await audio.play();
-      return;
-    }
-
-    const version = audioVersions[word.id];
-    let audioUrl: string;
-    if (version && word.audioFile) {
-      audioUrl = buildMediaUrl(word.audioFile, version);
-    } else {
-      const directUrl = getStoredMediaAudioUrl(word.audioFile);
-      audioUrl = directUrl || await store.ensureWordAudio(word.id);
-    }
-    const audio = new Audio(audioUrl);
-    await audio.play();
+    await playAudio(wordCommonUrl.value ?? await store.wordAudioUrl(word.id));
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Audio playback failed.';
   }
 }
 
 async function regenerateWordAudio() {
-  error.value = '';
   const word = store.selectedWord;
   if (!word) {
     return;
   }
 
+  error.value = '';
   try {
-    const { audioFile } = await api.regenerateWordAudio(word.id);
-    word.audioFile = audioFile;
-    if (audioFile) {
-      clearCachedMediaUrl(audioFile);
-      const version = (audioVersions[word.id] ?? 0) + 1;
-      audioVersions[word.id] = version;
-      const audioUrl = buildMediaUrl(audioFile, version);
-      const audio = new Audio(audioUrl);
-      await audio.play();
-    }
+    await playAudio(freshUrl(await store.wordAudioUrl(word.id, true)));
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Audio regeneration failed.';
   }
@@ -270,7 +229,7 @@ async function startLearning() {
   error.value = '';
   quizLoading.value = true;
   try {
-    await store.createVocabularyTask();
+    await tasksStore.createVocabularyTask();
     await router.push('/tasks');
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to create task.';

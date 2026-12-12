@@ -382,7 +382,7 @@ const categoryGroups: CategoryGroup[] = [
     key: 'language',
     title: 'Language Model',
     shortLabel: 'language',
-    description: 'Powers search, tutoring chat, quiz generation, and writing scenarios.',
+    description: 'Powers search, tutoring chat, quiz generation, and expression drills.',
     modelPlaceholder: 'e.g. gpt-5.4',
     icon: LANGUAGE_ICON,
   },

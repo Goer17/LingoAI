@@ -55,23 +55,23 @@
             <button
               class="icon-button example-image-btn"
               type="button"
-              :disabled="store.isExampleImageLoading(meaning.example)"
-              :title="store.exampleImageButtonTitle(meaning.example)"
-              :aria-label="store.exampleImageButtonTitle(meaning.example)"
+              :disabled="Boolean(images.state(meaning.example)?.loading)"
+              :title="imageButtonTitle(meaning.example)"
+              :aria-label="imageButtonTitle(meaning.example)"
               @click="handleExampleImage(meaning.example)"
             >
-              <Image v-if="!store.exampleImageState(meaning.example)" :size="14" />
-              <RefreshCw v-else-if="!store.isExampleImageLoading(meaning.example)" :size="14" />
+              <Image v-if="!images.state(meaning.example)" :size="14" />
+              <RefreshCw v-else-if="!images.state(meaning.example)?.loading" :size="14" />
               <Loader2 v-else class="example-image-spin" :size="14" />
             </button>
-            <span class="muted-text example-image-label">{{ store.exampleImageLabel(meaning.example) }}</span>
-            <span v-if="store.exampleImageError(meaning.example)" class="error-text example-image-error">
-              {{ store.exampleImageError(meaning.example) }}
+            <span class="muted-text example-image-label">{{ imageLabel(meaning.example) }}</span>
+            <span v-if="images.state(meaning.example)?.error" class="error-text example-image-error">
+              {{ images.state(meaning.example)?.error }}
             </span>
           </div>
           <img
-            v-if="store.exampleImageUrl(meaning.example)"
-            :src="store.exampleImageUrl(meaning.example)"
+            v-if="images.state(meaning.example)?.url"
+            :src="images.state(meaning.example)?.url"
             class="example-image"
             alt="Illustration for this example sentence"
           />
@@ -132,11 +132,11 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
 import { Check, Image, Loader2, RefreshCw, Volume2 } from 'lucide-vue-next';
+import { useExampleImagesStore } from '@/stores/exampleImages';
+import { renderMarkdown } from '@/utils/markdown';
 import type { VocabularyEntry } from '@/types/models';
-import { api } from '@/services/api';
-import { useVocabularyStore } from '@/stores/vocabulary';
 
-const store = useVocabularyStore();
+const images = useExampleImagesStore();
 
 const draft = ref('');
 const chatHistoryRef = ref<HTMLElement | null>(null);
@@ -163,6 +163,27 @@ const emit = defineEmits<{
 const deleteConfirm = ref(false);
 const regenerateConfirm = ref(false);
 
+function imageLabel(example: string) {
+  const state = images.state(example);
+  if (state?.loading) {
+    return 'Generating...';
+  }
+  return state?.url ? 'Image ready' : 'Generate image';
+}
+
+function imageButtonTitle(example: string) {
+  const state = images.state(example);
+  if (state?.loading) {
+    return 'Generating...';
+  }
+  return state?.url ? 'Regenerate image' : 'Generate an image for this sentence';
+}
+
+function handleExampleImage(example: string) {
+  const state = images.state(example);
+  void images.generate(example, props.word?.text, Boolean(state?.url));
+}
+
 function submit() {
   if (!draft.value.trim() || !props.word) {
     return;
@@ -173,12 +194,9 @@ function submit() {
 }
 
 function handleNoteChange(event: Event) {
-  const target = event.target;
-  if (!(target instanceof HTMLTextAreaElement)) {
-    return;
+  if (event.target instanceof HTMLTextAreaElement) {
+    emit('save-note', event.target.value);
   }
-
-  emit('save-note', target.value);
 }
 
 function handleDeleteClick() {
@@ -187,7 +205,6 @@ function handleDeleteClick() {
     deleteConfirm.value = false;
     return;
   }
-
   deleteConfirm.value = true;
 }
 
@@ -197,16 +214,22 @@ function handleRegenerateClick() {
     regenerateConfirm.value = false;
     return;
   }
-
   regenerateConfirm.value = true;
 }
 
 watch(
   () => props.word?.id,
-  () => {
+  async () => {
     deleteConfirm.value = false;
     regenerateConfirm.value = false;
+
+    if (!props.word) {
+      return;
+    }
+    const examples = [...new Set(props.word.meanings.map((meaning) => meaning.example.trim()).filter(Boolean))];
+    await Promise.all(examples.map((example) => images.lookup(example)));
   },
+  { immediate: true },
 );
 
 watch(
@@ -217,147 +240,10 @@ watch(
   },
   async () => {
     await nextTick();
-    if (!chatHistoryRef.value) {
-      return;
+    if (chatHistoryRef.value) {
+      chatHistoryRef.value.scrollTop = chatHistoryRef.value.scrollHeight;
     }
-
-    chatHistoryRef.value.scrollTop = chatHistoryRef.value.scrollHeight;
   },
-);
-
-function renderMarkdown(content: string) {
-  const normalized = escapeHtml(content).replace(/\r\n/g, '\n');
-  const codeBlocks: string[] = [];
-  const withCodeTokens = normalized.replace(/```([a-zA-Z0-9_-]+)?\n([\s\S]*?)```/g, (_match, lang, block) => {
-    const token = `@@CODEBLOCK_${codeBlocks.length}@@`;
-    const langAttr = lang ? ` data-lang="${lang}"` : '';
-    codeBlocks.push(`<pre class="md-pre"${langAttr}><code>${block}</code></pre>`);
-    return token;
-  });
-
-  const lines = withCodeTokens.split('\n');
-  const parts: string[] = [];
-  let listType: 'ul' | 'ol' | null = null;
-
-  function closeListIfNeeded() {
-    if (!listType) {
-      return;
-    }
-
-    parts.push(`</${listType}>`);
-    listType = null;
-  }
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      closeListIfNeeded();
-      continue;
-    }
-
-    if (/^@@CODEBLOCK_\d+@@$/.test(trimmed)) {
-      closeListIfNeeded();
-      parts.push(trimmed);
-      continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) {
-      closeListIfNeeded();
-      const level = heading[1].length;
-      parts.push(`<h${level}>${renderInlineMarkdown(heading[2])}</h${level}>`);
-      continue;
-    }
-
-    const unordered = trimmed.match(/^[-*+]\s+(.+)$/);
-    if (unordered) {
-      if (listType !== 'ul') {
-        closeListIfNeeded();
-        listType = 'ul';
-        parts.push('<ul>');
-      }
-      parts.push(`<li>${renderInlineMarkdown(unordered[1])}</li>`);
-      continue;
-    }
-
-    const ordered = trimmed.match(/^\d+\.\s+(.+)$/);
-    if (ordered) {
-      if (listType !== 'ol') {
-        closeListIfNeeded();
-        listType = 'ol';
-        parts.push('<ol>');
-      }
-      parts.push(`<li>${renderInlineMarkdown(ordered[1])}</li>`);
-      continue;
-    }
-
-    const quote = trimmed.match(/^>\s?(.+)$/);
-    if (quote) {
-      closeListIfNeeded();
-      parts.push(`<blockquote>${renderInlineMarkdown(quote[1])}</blockquote>`);
-      continue;
-    }
-
-    closeListIfNeeded();
-    parts.push(`<p>${renderInlineMarkdown(trimmed)}</p>`);
-  }
-
-  closeListIfNeeded();
-  return parts.join('').replace(/@@CODEBLOCK_(\d+)@@/g, (_match, index) => codeBlocks[Number(index)] ?? '');
-}
-
-function renderInlineMarkdown(text: string) {
-  return text
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll('\'', '&#39;');
-}
-
-function handleExampleImage(example: string) {
-  const state = store.exampleImageState(example);
-  void store.generateExampleImage(example, props.word?.text ?? undefined, Boolean(state?.url));
-}
-
-watch(
-  () => props.word?.id,
-  async (id) => {
-    if (!id) {
-      return;
-    }
-
-    const word = props.word;
-    if (!word) {
-      return;
-    }
-
-    const examples = [...new Set(
-      word.meanings.map((meaning) => meaning.example.trim()).filter(Boolean),
-    )];
-    if (examples.length === 0) {
-      return;
-    }
-
-    // Re-check every time this card is opened: cached example images may have
-    // been generated in the background (Auto Generation) after a previous visit.
-    for (const example of examples) {
-      await store.checkExampleImage(example);
-    }
-    // Keep resolving pending (auto/manual) generations while this card is open;
-    // the shared store keeps the state intact across page switches regardless.
-    store.startExampleImagePolling();
-  },
-  { immediate: true },
 );
 </script>
 

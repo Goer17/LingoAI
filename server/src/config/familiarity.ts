@@ -3,17 +3,34 @@
  *  (sorted last) but is never picked for quizzes again. */
 export const VOCABULARY_MAX_FAMILIARITY = 16;
 
-/** Listening sentences stop growing past this familiarity. One more correct
- *  answer beyond it marks the sentence as "known". The blank ratio already
- *  saturates at LISTENING_FULL_BLANK_FAMILIARITY, so sentences at
- *  familiarity 10–12 are still quizzed with the whole sentence blanked. */
+/** Listening sentences stop growing past this familiarity; beyond it they
+ *  become "known". Sentences at LISTENING_FULL_BLANK_FAMILIARITY and above
+ *  are quizzed with the whole sentence blanked. */
 export const LISTENING_MAX_FAMILIARITY = 12;
 
 /** At or above this familiarity the entire listening sentence is blanked. */
 export const LISTENING_FULL_BLANK_FAMILIARITY = 10;
 
-/** Share of words blanked at familiarity 0. A fresh sentence starts at this
- *  ratio (instead of a single blank) so the first attempt is already
- *  challenging; the ratio grows from here to 1 at
+/** Share of words blanked at familiarity 0; grows to 1 at
  *  LISTENING_FULL_BLANK_FAMILIARITY. */
 export const LISTENING_MIN_BLANK_RATIO = 0.4;
+
+/** Expression notes: familiarity cap before a note is marked known. */
+export const EXPRESSION_MAX_FAMILIARITY = 16;
+
+interface Trackable {
+  familiarity: number;
+  known?: boolean;
+  updatedAt: string;
+}
+
+/**
+ * Move familiarity by `delta` (never below 0). Passing `max` marks the item
+ * known and pins familiarity at `max` instead of growing further.
+ */
+export function shiftFamiliarity<T extends Trackable>(item: T, delta: number, max: number): T {
+  const familiarity = Math.max(0, item.familiarity + delta);
+  return familiarity > max
+    ? { ...item, familiarity: max, known: true, updatedAt: new Date().toISOString() }
+    : { ...item, familiarity, updatedAt: new Date().toISOString() };
+}
