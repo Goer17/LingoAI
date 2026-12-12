@@ -148,8 +148,19 @@
       Answer: <strong>{{ question.answer }}</strong>
     </p>
     <div v-if="awaitingNext && question?.type === 'translation' && (judgePolished || judgeReason)" class="quiz-judge-note">
-      <p v-if="judgePolished" class="quiz-judge-line"><span>Polished</span>{{ judgePolished }}</p>
-      <p v-if="judgeReason" class="quiz-judge-line"><span>Why</span>{{ judgeReason }}</p>
+      <div v-if="judgePolished" class="quiz-judge-line">
+        <span class="quiz-judge-label">Polished</span>
+        <div class="quiz-judge-body quiz-polished-diff">
+          <span
+            v-for="(seg, segIdx) in polishedDiff.segments"
+            :key="segIdx"
+          >{{ seg.spaceBefore ? ' ' : '' }}<del v-if="seg.kind === 'remove'" class="diff-del">{{ seg.text }}</del><ins v-else-if="seg.kind === 'add'" class="diff-ins">{{ seg.text }}</ins><template v-else>{{ seg.text }}</template></span><span v-if="!polishedDiff.hasChanges" class="diff-unchanged-chip">No edits needed</span>
+        </div>
+      </div>
+      <div v-if="judgeReason" class="quiz-judge-line">
+        <span class="quiz-judge-label">Why</span>
+        <div class="quiz-judge-body chat-content" v-html="renderMarkdown(judgeReason)" />
+      </div>
     </div>
     <p
       v-if="feedback"
@@ -165,6 +176,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { Check, Volume2, X } from 'lucide-vue-next';
+import { renderMarkdown } from '@/utils/markdown';
+import { buildInlineDiff } from '@/utils/textDiff';
 import type { QuizQuestion } from '@/types/models';
 
 const model = defineModel<string>({ required: true });
@@ -337,6 +350,7 @@ const submitDisabled = computed(() => {
 });
 
 const isTranslation = computed(() => props.question?.type === 'translation');
+const polishedDiff = computed(() => buildInlineDiff(props.submittedAnswer ?? '', props.judgePolished ?? ''));
 /** Rough line count for the initial height; the textarea grows from there. */
 const translationRows = computed(() => {
   const length = (model.value ?? '').length;

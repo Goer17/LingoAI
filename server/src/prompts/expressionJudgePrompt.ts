@@ -2,34 +2,35 @@ interface TranslationJudgeInput {
   chinese: string;
   reference: string;
   answer: string;
-  noteTitle: string;
 }
 
 /**
- * Judge one translation attempt. Correctness is stricter than "understandable":
- * the grammar has to hold up and the phrasing has to be reasonably idiomatic.
+ * Judge one Chinese → English translation attempt.
+ * Lenient grading: any grammatically sound, natural English sentence that
+ * conveys the Chinese meaning passes — no need to match the reference wording.
  */
-export function createTranslationJudgePrompt({ chinese, reference, answer, noteTitle }: TranslationJudgeInput) {
+export function createTranslationJudgePrompt({ chinese, reference, answer }: TranslationJudgeInput) {
   return [
-    'You are an experienced English teacher marking one Chinese → English translation.',
+    'You are an encouraging, pragmatic English teacher grading a Chinese → English translation.',
     '',
     '## Item',
-    `Note: ${noteTitle}`,
     `Chinese: ${chinese}`,
-    `Reference translation: ${reference}`,
+    `Reference translation (one possible answer): ${reference}`,
     `Learner's answer: ${answer}`,
     '',
-    '## Marking rules',
-    '- Mark it correct only when the grammar is correct AND the English is reasonably idiomatic.',
-    '- The learner does not have to match the reference wording. Any natural translation that keeps the meaning is correct.',
-    '- Mark it wrong for: grammar/morphology errors, wrong tense or aspect, missing or wrong article, wrong preposition, word order that a native speaker would not use, invented vocabulary, or a literal Chinese-shaped sentence that a native would not say.',
-    '- Small differences in style, synonyms, contractions or added filler ("I think ...") are fine.',
-    '- Be strict but fair: do not fail an answer for a harmless stylistic choice.',
+    '## Grading rules (be lenient, not nitpicky)',
+    '- Pass (`isCorrect: true`) whenever the learner\'s English conveys the intended meaning, has no clear grammar errors, and sounds natural.',
+    '- The learner NEVER has to match the reference translation\'s vocabulary, sentence structure, voice (active/passive), or register (casual vs formal).',
+    '- Chinese often leaves tense, aspect, singular/plural, and definiteness (`a`/`the`) open — accept ANY grammatically valid choice that makes sense in context.',
+    '- Do NOT fail an answer for minor punctuation, capitalization, contractions, synonyms, or natural conversational phrasing.',
+    '- Mark wrong (`isCorrect: false`) ONLY for genuine grammar/morphology mistakes, unnatural or literal Chinglish phrasing, wrong collocations/prepositions that break English usage, or missing/distorted core meaning.',
+    '',
+    '## How to write `corrected` (shown as an inline word-by-word diff against the learner\'s answer)',
+    '- Keep the learner\'s own words and sentence structure as much as possible — apply only the minimal, targeted edits needed to fix errors or make their phrasing natural. Do NOT wholesale replace their sentence with the reference translation unless their attempt cannot be salvaged.',
+    '- If `isCorrect` is `true` and their sentence is already natural, repeat their sentence (fixing only obvious casing/punctuation if needed); if a tiny wording tweak makes their already-correct sentence sound noticeably more idiomatic, you may show that light polish.',
     '',
     '## Output',
     'Return JSON only:',
-    '{"isCorrect":boolean,"reason":"one short sentence the learner can act on","corrected":"a natural corrected version of their sentence"}',
-    '- `reason` explains the verdict briefly; when it is correct, say what was done well.',
-    '- `corrected` is the learner\'s sentence cleaned up; when it is already correct, repeat it unchanged.',
+    '{"isCorrect":boolean,"reason":"one concise, actionable sentence (use backticks around specific English phrases you mention)","corrected":"the minimally polished version of the learner\'s sentence"}',
   ].join('\n');
 }

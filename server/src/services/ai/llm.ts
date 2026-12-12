@@ -138,30 +138,55 @@ function parseJsonContent<T>(content: string, parser: Schema<T>): T {
 
 const JSON_SYSTEM_PROMPT = 'Return valid JSON only.';
 
+type ReasoningEffort = 'low' | 'medium' | 'high';
+
+interface JsonRequestOptions {
+  imageDataUrl?: string;
+  reasoningEffort?: ReasoningEffort;
+}
+
 /**
  * Structured call: `response_format: json_object`, validated with zod. With an
  * image the user turn becomes multimodal so the model can look at it.
  */
-async function requestJson<T>(prompt: string, parser: Schema<T>, imageDataUrl?: string): Promise<T> {
+async function requestJson<T>(prompt: string, parser: Schema<T>, options: JsonRequestOptions = {}): Promise<T> {
   return runModelChain('language', async (entry) => {
     const { client, model, extraBody } = chatRequest(entry);
-    const userContent = imageDataUrl
+    const userContent = options.imageDataUrl
       ? [
           { type: 'text' as const, text: prompt },
-          { type: 'image_url' as const, image_url: { url: imageDataUrl } },
+          { type: 'image_url' as const, image_url: { url: options.imageDataUrl } },
         ]
       : prompt;
 
-    const response = await client.chat.completions.create({
+    const basePayload = {
       model,
       temperature: 0.3,
-      response_format: { type: 'json_object' },
+      response_format: { type: 'json_object' as const },
       messages: [
-        { role: 'system', content: JSON_SYSTEM_PROMPT },
-        { role: 'user', content: userContent },
+        { role: 'system' as const, content: JSON_SYSTEM_PROMPT },
+        { role: 'user' as const, content: userContent },
       ],
       ...extraBody,
-    });
+    };
+
+    let response;
+    if (options.reasoningEffort) {
+      try {
+        response = await client.chat.completions.create({
+          ...basePayload,
+          reasoning_effort: options.reasoningEffort,
+        });
+      } catch (error) {
+        const status = (error as { status?: number } | null)?.status;
+        if (status !== 400 && status !== 422) {
+          throw error;
+        }
+        response = await client.chat.completions.create(basePayload);
+      }
+    } else {
+      response = await client.chat.completions.create(basePayload);
+    }
 
     return parseJsonContent(response.choices[0]?.message?.content ?? '', parser);
   });
@@ -238,7 +263,7 @@ export function matchSentenceCandidates(prompt: string): Promise<{ matchedIndice
 }
 
 export function judgeQuizAppeal(prompt: string, imageDataUrl?: string): Promise<{ acceptable: boolean; reason: string }> {
-  return requestJson(prompt, quizAppealSchema, imageDataUrl);
+  return requestJson(prompt, quizAppealSchema, { imageDataUrl });
 }
 
 export function generateExpressionQuestions(prompt: string): Promise<{ questions: Array<{ chinese: string; reference: string }> }> {
@@ -246,7 +271,7 @@ export function generateExpressionQuestions(prompt: string): Promise<{ questions
 }
 
 export function judgeTranslation(prompt: string): Promise<{ isCorrect: boolean; reason: string; corrected: string }> {
-  return requestJson(prompt, translationJudgeSchema);
+  return requestJson(prompt, translationJudgeSchema, { reasoningEffort: 'low' });
 }
 
 export function segmentReadingArticle(prompt: string): Promise<{ paragraphs: string[]; summary?: string }> {

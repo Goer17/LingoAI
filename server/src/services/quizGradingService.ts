@@ -84,7 +84,6 @@ export async function answerQuestion(sessionId: string, questionId: string, resp
       chinese: question.sentence,
       reference: question.answer,
       answer: response,
-      noteTitle: 'Translation',
     }));
     verdict = { isCorrect: judged.isCorrect, reason: judged.reason, corrected: judged.corrected };
   }

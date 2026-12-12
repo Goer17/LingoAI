@@ -3763,28 +3763,74 @@ select:focus {
   margin-top: 0.6rem;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.7rem 0.85rem;
+  gap: 0.45rem;
+  padding: 0.75rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.75);
 }
 
 .quiz-judge-line {
   margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.55;
+  font-size: 0.84rem;
+  line-height: 1.65;
   display: flex;
-  gap: 0.6rem;
+  align-items: baseline;
+  gap: 0.65rem;
 }
 
-.quiz-judge-line span {
+.quiz-judge-label {
   flex: 0 0 4.5rem;
   color: var(--muted);
   font-size: 0.66rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  padding-top: 0.15rem;
+}
+
+.quiz-judge-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.quiz-judge-body > :first-child {
+  margin-top: 0;
+}
+
+.quiz-judge-body > :last-child {
+  margin-bottom: 0;
+}
+
+.quiz-polished-diff .diff-del {
+  background: rgba(139, 45, 45, 0.1);
+  color: var(--error);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  padding: 0.05rem 0.28rem;
+  border-radius: 5px;
+  opacity: 0.88;
+}
+
+.quiz-polished-diff .diff-ins {
+  background: rgba(31, 111, 67, 0.12);
+  color: var(--success);
+  text-decoration: none;
+  font-weight: 600;
+  padding: 0.05rem 0.3rem;
+  border-radius: 5px;
+  border-bottom: 1.5px solid rgba(31, 111, 67, 0.38);
+}
+
+.quiz-polished-diff .diff-unchanged-chip {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  color: var(--success);
+  background: rgba(31, 111, 67, 0.1);
+  vertical-align: middle;
 }
 
 /* App-wide confirmation dialog --------------------------------------- */
