@@ -25,6 +25,11 @@ export function createExpressionQuestionsPrompt({ notes, history, count }: Expre
     .map((note) => `### ${note.title} (${note.kind})\n${note.note.trim() || '(empty note)'}`)
     .join('\n\n');
 
+  const hasGrammar = notes.some((note) => note.kind === 'grammar');
+  const sourceRule = hasGrammar
+    ? '- You may draw directly from examples in the notes, modify or adapt them, or invent fresh everyday example sentences of your own to practice the grammar points in the notes (using common everyday vocabulary).'
+    : '- You may draw directly from sentences or expressions in the notes, modify or adapt them into new contexts, or write natural new sentences centered on the expressions and collocations in the notes.';
+
   // Two notes (the daily grammar + topic pick) get half the questions each; the
   // items stay single-note so nothing has to combine both subjects at once.
   const split = notes.length > 1
@@ -38,19 +43,20 @@ export function createExpressionQuestionsPrompt({ notes, history, count }: Expre
     : [];
 
   return [
-    'You write Chinese → English translation drills for one English learner, using only the learner\'s own notes.',
+    'You write Chinese → English translation drills for one English learner, based on the learner\'s own notes.',
     '',
     '## Task',
     `Produce exactly ${count} items.`,
-    'Each item is one Chinese sentence the learner must translate into English, plus one reference English translation.',
+    'Each item is one concise Chinese sentence the learner must translate into English, plus one reference English translation.',
     ...(notes.length > 1 ? ['', '## Split', ...splitRule] : []),
     '',
     '## Rules',
-    '- Every sentence must be answerable with the vocabulary, collocations and grammar found in the notes below. Do not introduce unrelated topics.',
-    '- The Chinese side must read like natural Chinese, not a word-for-word calque of the English.',
-    '- The reference translation must be grammatically correct and idiomatic everyday English. Vary sentence length and structure.',
-    '- Prefer material the learner has not been drilled on. Do not repeat or lightly reword any item in the recent-drill log.',
-    '- Items marked wrong in the log are the learner\'s weak spots: re-test the same construction with a genuinely new sentence.',
+    sourceRule,
+    '- Keep each Chinese sentence concise and natural (roughly 8-22 Chinese characters, one clear idea — do not write long, winding, multi-clause sentences). It must read like natural everyday Chinese, not a word-for-word calque of the English.',
+    '- Every sentence must be logical, coherent, and make real-world sense. Never write awkward, nonsensical, or forced sentences just to fit an expression or grammar rule.',
+    '- The reference translation must be grammatically correct, concise, and idiomatic everyday English.',
+    '- Prefer material the learner has not been drilled on recently. Do not repeat items in the recent-drill log.',
+    '- Items marked wrong in the log are the learner\'s weak spots: re-test the same expression or grammar point with a fresh, logical sentence.',
     '- Never output duplicates within the set.',
     '',
     '## Output',
