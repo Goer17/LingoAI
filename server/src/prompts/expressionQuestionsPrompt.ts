@@ -27,8 +27,8 @@ export function createExpressionQuestionsPrompt({ notes, history, count }: Expre
 
   const hasGrammar = notes.some((note) => note.kind === 'grammar');
   const sourceRule = hasGrammar
-    ? '- You may draw directly from examples in the notes, modify or adapt them, or invent fresh everyday example sentences of your own to practice the grammar points in the notes (using common everyday vocabulary).'
-    : '- You may draw directly from sentences or expressions in the notes, modify or adapt them into new contexts, or write natural new sentences centered on the expressions and collocations in the notes.';
+    ? '- You may draw directly from examples in the notes, modify or adapt them, or invent fresh everyday example sentences of your own to practice the grammar points in the notes. Keep any extra vocabulary simple and everyday — do not introduce difficult, rare, or advanced words outside the notes.'
+    : '- You may draw directly from sentences or expressions in the notes, modify or adapt them into new contexts, or write natural new sentences centered on the expressions and collocations in the notes. Keep any supporting vocabulary simple and everyday — do not introduce difficult, rare, or advanced words outside the notes.';
 
   // Two notes (the daily grammar + topic pick) get half the questions each; the
   // items stay single-note so nothing has to combine both subjects at once.
