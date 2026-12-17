@@ -1,5 +1,6 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { z } from 'zod';
+import { saveNoteImage } from '../services/imageService.js';
 import {
   addWritingTopic,
   listWritingTopics,
@@ -7,7 +8,7 @@ import {
   updateWritingTopicNote,
   updateWritingTopicTitle,
 } from '../services/writingService.js';
-import { found, handle, parseBody } from '../utils/http.js';
+import { AppError, found, handle, parseBody } from '../utils/http.js';
 
 const topicSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -43,3 +44,14 @@ writingRouter.post('/topics/:id/delete', handle((req) => {
   found(removeWritingTopic(req.params.id) || null, TITLE_NOT_FOUND);
   return { removed: true };
 }));
+
+writingRouter.post(
+  '/images',
+  express.raw({ type: ['image/*', 'application/octet-stream'], limit: '10mb' }),
+  handle((req) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      throw new AppError('Please upload a PNG, JPEG, WebP, or GIF image (max 10 MB).');
+    }
+    return saveNoteImage(req.body);
+  }),
+);

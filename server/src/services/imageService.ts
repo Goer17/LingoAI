@@ -9,6 +9,7 @@ import {
   createSentenceImageSceneSystemPrompt,
 } from '../prompts/sentenceImagePrompt.js';
 import type { Meaning, SentenceImage } from '../types/models.js';
+import { AppError } from '../utils/http.js';
 import { createId } from '../utils/id.js';
 import { collapseSpaces, normalizeKey, nowIso } from '../utils/text.js';
 import { generateImage } from './ai/image.js';
@@ -35,6 +36,41 @@ interface SentenceImageResult {
 
 function isJpeg(buffer: Buffer) {
   return buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+}
+
+function detectImageExtension(buffer: Buffer): 'png' | 'jpg' | 'gif' | 'webp' | null {
+  if (buffer.length >= 8
+    && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47
+    && buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a) {
+    return 'png';
+  }
+  if (isJpeg(buffer)) {
+    return 'jpg';
+  }
+  if (buffer.length >= 6
+    && buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38
+    && (buffer[4] === 0x37 || buffer[4] === 0x39) && buffer[5] === 0x61) {
+    return 'gif';
+  }
+  if (buffer.length >= 12
+    && buffer.subarray(0, 4).toString('ascii') === 'RIFF'
+    && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return 'webp';
+  }
+  return null;
+}
+
+/** Persist a user-uploaded note image (Expression editor) and return its media URL. */
+export function saveNoteImage(buffer: Buffer): { imageUrl: string } {
+  const ext = detectImageExtension(buffer);
+  if (!ext) {
+    throw new AppError('Unsupported image format. Please use PNG, JPEG, WebP, or GIF.');
+  }
+
+  fs.mkdirSync(env.imageDirectory, { recursive: true });
+  const imageFile = `note-image-${createId('img')}.${ext}`;
+  fs.writeFileSync(path.join(env.imageDirectory, imageFile), buffer);
+  return { imageUrl: getMediaUrl(imageFile) };
 }
 
 function saveSentenceImage(sentence: string, imageFile: string) {

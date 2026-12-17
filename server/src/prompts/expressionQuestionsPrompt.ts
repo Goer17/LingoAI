@@ -22,7 +22,10 @@ function describeHistory(rounds: ExpressionRound[]) {
  */
 export function createExpressionQuestionsPrompt({ notes, history, count }: ExpressionQuestionsInput) {
   const noteBlocks = notes
-    .map((note) => `### ${note.title} (${note.kind})\n${note.note.trim() || '(empty note)'}`)
+    .map((note) => {
+      const cleaned = note.note.replace(/!\[[^\]]*\]\([^)]+\)/g, '').trim();
+      return `### ${note.title} (${note.kind})\n${cleaned || '(empty note)'}`;
+    })
     .join('\n\n');
 
   const hasGrammar = notes.some((note) => note.kind === 'grammar');

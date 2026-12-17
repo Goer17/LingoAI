@@ -65,7 +65,10 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) {
     return next(error);
   }
-  const status = error instanceof AppError ? error.status : 500;
+  const rawStatus = (error as { status?: unknown })?.status;
+  const status = error instanceof AppError
+    ? error.status
+    : (typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500);
   if (status >= 500) {
     console.error(error);
   }

@@ -94,6 +94,16 @@
             </div>
 
             <div class="expression-actions">
+              <button
+                class="button button-secondary button-tight expression-image-btn"
+                type="button"
+                title="Insert image (or paste with Ctrl+V)"
+                :disabled="uploadingImage"
+                @click="editorRef?.openImagePicker()"
+              >
+                <ImagePlus :size="14" />
+                {{ uploadingImage ? 'Uploading…' : 'Image' }}
+              </button>
               <button class="button button-secondary button-tight" type="button" @click="startRename">
                 Rename
               </button>
@@ -104,9 +114,14 @@
           </header>
 
           <MarkdownRichEditor
+            ref="editorRef"
             :value="draft"
+            :note-id="selected.id"
+            :upload-image="uploadNoteImage"
             class="expression-surface"
             @update:value="draft = $event"
+            @uploading="uploadingImage = $event"
+            @upload-error="error = $event"
           />
 
           <div class="expression-foot">
@@ -135,6 +150,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { ImagePlus } from 'lucide-vue-next';
+import { api } from '@/services/api';
 import { useConfirmStore } from '@/stores/confirm';
 import { useTasksStore } from '@/stores/tasks';
 import { useWritingStore } from '@/stores/writing';
@@ -157,12 +174,17 @@ const savedAt = ref(0);
 const renaming = ref(false);
 const titleDraft = ref('');
 const titleInputRef = ref<HTMLInputElement | null>(null);
+const editorRef = ref<{ openImagePicker: () => void } | null>(null);
+const uploadingImage = ref(false);
 const practising = ref(false);
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const selected = computed(() => store.selected);
 const statusLabel = computed(() => {
+  if (uploadingImage.value) {
+    return 'Uploading image…';
+  }
   if (saving.value) {
     return 'Saving…';
   }
@@ -172,8 +194,17 @@ const statusLabel = computed(() => {
   return savedAt.value ? 'Saved' : '';
 });
 
+async function uploadNoteImage(file: File) {
+  const { imageUrl } = await api.uploadWritingImage(file);
+  return imageUrl;
+}
+
 function previewOf(note: string) {
-  const text = note.replace(/[#>*_`]/g, ' ').replace(/\s+/g, ' ').trim();
+  const text = note
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '[image]')
+    .replace(/[#>*_`]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!text) {
     return 'Empty note';
   }

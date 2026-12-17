@@ -128,6 +128,11 @@ export const api = {
   updateWritingTopicTitle: (topicId: string, title: string) => post<WritingTopic>(`/writing/topics/${id(topicId)}/title`, { title }),
   saveWritingTopicNote: (topicId: string, note: string) => post<WritingTopic>(`/writing/topics/${id(topicId)}/note`, { note }),
   deleteWritingTopic: (topicId: string) => post<Removed>(`/writing/topics/${id(topicId)}/delete`),
+  uploadWritingImage: (file: File) => (
+    unwrap<{ imageUrl: string }>(http.post('/writing/images', file, {
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    }))
+  ),
 
   // Tutor
   listTutorSessions: () => get<TutorSession[]>('/tutor/sessions'),
