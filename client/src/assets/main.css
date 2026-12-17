@@ -3688,7 +3688,8 @@ select:focus {
 .rich-editor h5,
 .rich-editor h6 {
   position: relative;
-  margin: 1.15rem 0 0.35rem;
+  margin: 1.15rem 0 0.35rem -2.3rem;
+  padding-left: 2.3rem;
   line-height: 1.35;
   letter-spacing: -0.01em;
 }
@@ -3707,20 +3708,28 @@ select:focus {
 .rich-editor h5::before,
 .rich-editor h6::before {
   position: absolute;
-  left: -2.25rem;
-  top: 0.22em;
-  width: 1.75rem;
-  text-align: center;
-  font-size: 0.62rem;
-  font-weight: 600;
+  left: 0.1rem;
+  top: 0.24em;
+  width: 1.7rem;
+  text-align: right;
+  font-size: 0.64rem;
+  font-weight: 500;
   line-height: 1.5;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   color: var(--muted);
-  background: var(--accent-soft);
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 140ms ease;
   pointer-events: none;
   user-select: none;
+}
+
+.rich-editor h1:hover::before,
+.rich-editor h2:hover::before,
+.rich-editor h3:hover::before,
+.rich-editor h4:hover::before,
+.rich-editor h5:hover::before,
+.rich-editor h6:hover::before {
+  opacity: 0.42;
 }
 
 .rich-editor h1::before { content: 'H1'; }
