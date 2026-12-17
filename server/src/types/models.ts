@@ -133,8 +133,9 @@ export interface LearningTask {
   quizSessionId: string | null;
   questionCount: number;
   error: string | null;
-  /** When a listening task was generated from a specific group/topic. */
+  /** When a listening task was generated from one or more specific groups/topics. */
   groupId?: string;
+  groupIds?: string[];
   groupName?: string;
   /** Set on tasks created by the daily auto-quiz scheduler (YYYY-MM-DD). */
   dailyDate?: string;

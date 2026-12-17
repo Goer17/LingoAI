@@ -25,7 +25,7 @@ export function setTaskProgress(taskId: string, progress: TaskProgress) {
   progressRegistry.set(taskId, progress);
 }
 
-export type TaskMeta = Pick<LearningTask, 'groupId' | 'groupName' | 'dailyDate'>;
+export type TaskMeta = Pick<LearningTask, 'groupId' | 'groupIds' | 'groupName' | 'dailyDate'>;
 
 /** Tasks newest first; pending ones carry their live progress. */
 export function listLearningTasks() {

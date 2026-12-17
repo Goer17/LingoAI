@@ -12,8 +12,8 @@ import { listLearningTasks } from './taskService.js';
  * Daily auto-quiz (`autoDailyQuiz` setting). Every day at 06:00 server-local
  * time it creates:
  *   1. one vocabulary quiz,
- *   2. two listening quizzes — the `Default` topic, then the topic with the
- *      lowest average familiarity,
+ *   2. one combined listening quiz — `Default` topic plus the topic with the
+ *      lowest average familiarity (keeping each topic's question quota),
  *   3. one expression round from the weakest grammar + topic notes.
  * A slot is skipped while yesterday's task of that slot is still waiting
  * (finished tasks are deleted). The last run date lives in `app_meta`, so a
@@ -59,11 +59,22 @@ function weakestTopic(excludeId?: string): ListeningGroup | null {
   return best?.group ?? null;
 }
 
+function pickDailyListeningTopics(): ListeningGroup[] {
+  const defaultGroup = listListeningGroups().find((group) => group.name === DEFAULT_GROUP_NAME) ?? null;
+  const topics: ListeningGroup[] = [];
+  if (defaultGroup && listListeningEntries(defaultGroup.id).some((entry) => !entry.known)) {
+    topics.push(defaultGroup);
+  }
+  const weakest = weakestTopic(defaultGroup?.id);
+  if (weakest) {
+    topics.push(weakest);
+  }
+  return topics;
+}
+
 function runDailyTasks(today: string, leftovers: LearningTask[]) {
   const meta = { dailyDate: today };
   const open = leftovers.filter((task) => task.status !== 'failed');
-  const openListening = open.filter((task) => task.type === 'listening');
-  const defaultGroup = listListeningGroups().find((group) => group.name === DEFAULT_GROUP_NAME) ?? null;
 
   if (open.some((task) => task.type === 'vocabulary')) {
     log('vocabulary: yesterday\'s quiz is still open, keeping it');
@@ -71,20 +82,15 @@ function runDailyTasks(today: string, leftovers: LearningTask[]) {
     attempt('vocabulary', () => startVocabularyTask({ meta }));
   }
 
-  if (openListening.some((task) => task.groupId === defaultGroup?.id)) {
-    log('listening (Default): yesterday\'s quiz is still open, keeping it');
+  if (open.some((task) => task.type === 'listening')) {
+    log('listening: yesterday\'s quiz is still open, keeping it');
   } else {
-    attempt('listening (Default)', () => startListeningTask({ group: defaultGroup, meta }));
-  }
-
-  if (openListening.length >= 2) {
-    log('listening (weakest topic): both of yesterday\'s quizzes are still open');
-  } else {
-    const weakest = weakestTopic(defaultGroup?.id);
-    if (weakest) {
-      attempt(`listening (${weakest.name})`, () => startListeningTask({ group: weakest, meta }));
+    const topics = pickDailyListeningTopics();
+    if (topics.length > 0) {
+      const label = topics.map((group) => group.name).join(' + ');
+      attempt(`listening (${label})`, () => startListeningTask({ groups: topics, meta }));
     } else {
-      log('no other listening topic with active sentences, second quiz skipped');
+      log('listening: no active sentences, skipping');
     }
   }
 

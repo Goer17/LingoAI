@@ -142,8 +142,9 @@ export interface LearningTask {
   error: string | null;
   /** Live generation progress, present only while the task is pending. */
   progress?: TaskProgress | null;
-  /** When a listening task was generated from a specific group/topic. */
+  /** When a listening task was generated from one or more specific groups/topics. */
   groupId?: string;
+  groupIds?: string[];
   groupName?: string;
   /** Set on tasks created by the daily auto-quiz scheduler (YYYY-MM-DD). */
   dailyDate?: string;

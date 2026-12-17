@@ -183,8 +183,30 @@ async function generateVocabularyQuestions(limit: number, report: Report): Promi
   return { questions, failedCount };
 }
 
-async function generateListeningQuestions(groupId: string | undefined, limit: number, report: Report): Promise<GeneratedSession> {
-  const entries = pickListeningEntries(groupId, limit);
+function pickEntriesForGroups(groupIds: string[] | undefined, limitPerGroup: number) {
+  if (!groupIds || groupIds.length === 0) {
+    return pickListeningEntries(undefined, limitPerGroup);
+  }
+
+  const seen = new Set<string>();
+  const picked = [];
+  for (const groupId of groupIds) {
+    for (const entry of pickListeningEntries(groupId, limitPerGroup)) {
+      if (!seen.has(entry.id)) {
+        seen.add(entry.id);
+        picked.push(entry);
+      }
+    }
+  }
+  return picked;
+}
+
+async function generateListeningQuestions(
+  groupIds: string[] | undefined,
+  limitPerGroup: number,
+  report: Report,
+): Promise<GeneratedSession> {
+  const entries = pickEntriesForGroups(groupIds, limitPerGroup);
   if (entries.length === 0) {
     throw new AppError('No listening sentences available for learning.');
   }
@@ -242,21 +264,37 @@ export function startVocabularyTask(options: { questionCount?: number; meta?: Ta
   return task;
 }
 
-/** Create a listening quiz task (whole pool or one topic) in the background. */
-export function startListeningTask(options: { group?: ListeningGroup | null; questionCount?: number; meta?: TaskMeta } = {}) {
-  const group = options.group ?? undefined;
-  if (pickListeningEntries(group?.id, 1).length === 0) {
-    throw new AppError(group
+/** Create a listening quiz task (whole pool, one topic, or merged topics) in the background. */
+export function startListeningTask(options: {
+  group?: ListeningGroup | null;
+  groups?: ListeningGroup[];
+  questionCount?: number;
+  meta?: TaskMeta;
+} = {}) {
+  const groups = options.groups && options.groups.length > 0
+    ? options.groups
+    : (options.group ? [options.group] : []);
+  const groupIds = groups.length > 0 ? groups.map((item) => item.id) : undefined;
+
+  if (pickEntriesForGroups(groupIds, 1).length === 0) {
+    throw new AppError(groups.length === 1
       ? 'No listening sentences available in this topic for learning.'
-      : 'No listening sentences available for learning.');
+      : (groups.length > 1
+        ? 'No listening sentences available in the selected topics for learning.'
+        : 'No listening sentences available for learning.'));
   }
 
   const limit = clampCount(options.questionCount, getSettings().quizMaxQuestions.listening);
+  const groupMeta: Partial<TaskMeta> = groups.length === 1
+    ? { groupId: groups[0].id, groupName: groups[0].name }
+    : groups.length > 1
+      ? { groupIds, groupName: groups.map((item) => item.name).join(' + ') }
+      : {};
   const task = createLearningTask('listening', {
     ...options.meta,
-    ...(group ? { groupId: group.id, groupName: group.name } : {}),
+    ...groupMeta,
   });
-  void runTask(task.id, 'listening_task', (report) => generateListeningQuestions(group?.id, limit, report));
+  void runTask(task.id, 'listening_task', (report) => generateListeningQuestions(groupIds, limit, report));
   return task;
 }
 
@@ -323,7 +361,8 @@ export function retryLearningTask(taskId: string) {
     void runTask(task.id, 'vocabulary_task', (report) => generateVocabularyQuestions(limit, report));
   } else {
     const limit = getSettings().quizMaxQuestions.listening;
-    void runTask(task.id, 'listening_task', (report) => generateListeningQuestions(task.groupId, limit, report));
+    const groupIds = task.groupIds?.length ? task.groupIds : (task.groupId ? [task.groupId] : undefined);
+    void runTask(task.id, 'listening_task', (report) => generateListeningQuestions(groupIds, limit, report));
   }
   return getLearningTask(task.id);
 }
