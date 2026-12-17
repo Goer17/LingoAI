@@ -14,7 +14,9 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
-import { mergeAttributes, Node as TiptapNode } from '@tiptap/core';
+import { Extension, mergeAttributes, Node as TiptapNode } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -60,6 +62,32 @@ const NoteImage = TiptapNode.create({
   },
   renderHTML({ HTMLAttributes }) {
     return ['img', mergeAttributes({ class: 'rich-editor-image' }, HTMLAttributes)];
+  },
+});
+
+const ActiveHeading = Extension.create({
+  name: 'activeHeading',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('activeHeading'),
+        props: {
+          decorations(state) {
+            const { $from } = state.selection;
+            for (let depth = $from.depth; depth > 0; depth -= 1) {
+              const node = $from.node(depth);
+              if (node.type.name === 'heading') {
+                const start = $from.before(depth);
+                return DecorationSet.create(state.doc, [
+                  Decoration.node(start, start + node.nodeSize, { class: 'is-active-heading' }),
+                ]);
+              }
+            }
+            return DecorationSet.empty;
+          },
+        },
+      }),
+    ];
   },
 });
 
@@ -209,6 +237,7 @@ const editor = useEditor({
       codeBlock: { languageClassPrefix: 'language-' },
     }),
     NoteImage,
+    ActiveHeading,
     Placeholder.configure({
       placeholder: 'Write in Markdown — headings, lists, quotes, or paste images with Ctrl+V.',
       showOnlyWhenEditable: true,

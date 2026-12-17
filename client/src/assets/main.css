@@ -3728,7 +3728,13 @@ select:focus {
 .rich-editor h3:hover::before,
 .rich-editor h4:hover::before,
 .rich-editor h5:hover::before,
-.rich-editor h6:hover::before {
+.rich-editor h6:hover::before,
+.rich-editor.ProseMirror-focused h1.is-active-heading::before,
+.rich-editor.ProseMirror-focused h2.is-active-heading::before,
+.rich-editor.ProseMirror-focused h3.is-active-heading::before,
+.rich-editor.ProseMirror-focused h4.is-active-heading::before,
+.rich-editor.ProseMirror-focused h5.is-active-heading::before,
+.rich-editor.ProseMirror-focused h6.is-active-heading::before {
   opacity: 0.42;
 }
 
