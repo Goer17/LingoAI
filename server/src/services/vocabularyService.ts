@@ -91,18 +91,19 @@ export function removeWord(id: string) {
 }
 
 /**
- * Apply quiz results by word text: +1 for correct, -1 for wrong. `onlyReward`
- * ignores wrong answers (mistake reviews only ever reward).
+ * Apply quiz results by word text: +1 for correct answers, unchanged for wrong
+ * answers.
  */
-export function applyWordResults(results: Array<{ word: string; isCorrect: boolean }>, onlyReward = false) {
-  const byText = new Map(results.map((item) => [item.word.trim().toLowerCase(), item.isCorrect]));
+export function applyWordResults(results: Array<{ word: string; isCorrect: boolean }>) {
+  const solved = new Set(
+    results.filter((item) => item.isCorrect).map((item) => item.word.trim().toLowerCase()),
+  );
 
   for (const entry of vocabularyRepository.list()) {
-    const isCorrect = byText.get(entry.text.trim().toLowerCase());
-    if (entry.known || isCorrect === undefined || (onlyReward && !isCorrect)) {
+    if (entry.known || !solved.has(entry.text.trim().toLowerCase())) {
       continue;
     }
-    vocabularyRepository.save(shiftFamiliarity(entry, isCorrect ? 1 : -1, VOCABULARY_MAX_FAMILIARITY));
+    vocabularyRepository.save(shiftFamiliarity(entry, 1, VOCABULARY_MAX_FAMILIARITY));
   }
 
   return vocabularyRepository.list();

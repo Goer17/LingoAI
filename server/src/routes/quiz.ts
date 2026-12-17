@@ -5,7 +5,11 @@ import { getQuizSession } from '../services/quizService.js';
 import { found, handle, parseBody } from '../utils/http.js';
 import { deltaSender, streamSse } from '../utils/sse.js';
 
-const answerSchema = z.object({ questionId: z.string().min(1), response: z.string() });
+const answerSchema = z.object({
+  questionId: z.string().min(1),
+  response: z.string(),
+  blankAnswers: z.array(z.string()).optional(),
+});
 const appealSchema = z.object({ questionId: z.string().min(1) });
 const chatSchema = z.object({
   history: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() })).default([]),
@@ -18,8 +22,8 @@ quizRouter.get('/:id', handle((req) => found(getQuizSession(req.params.id), 'Qui
 
 /** Grade one answer. A finished session also returns the refreshed notebooks. */
 quizRouter.post('/:id/answer', handle((req) => {
-  const { questionId, response } = parseBody(answerSchema, req.body, 'Invalid answer payload.');
-  return answerQuestion(req.params.id, questionId, response);
+  const { questionId, response, blankAnswers } = parseBody(answerSchema, req.body, 'Invalid answer payload.');
+  return answerQuestion(req.params.id, questionId, response, blankAnswers);
 }));
 
 /** Ask the model to re-judge a submitted answer. */

@@ -3,7 +3,11 @@
     <section v-if="showSummary" class="quiz-summary card">
       <p class="eyebrow">Session Complete</p>
       <h1>[{{ score }} / {{ total }}]</h1>
-      <p class="subtle-copy">Familiarity has been updated based on your answers.</p>
+      <p class="subtle-copy">
+        {{ quizStore.session?.sourceType === 'mistake_review'
+          ? 'Mistake review complete. Solved items have been cleared from your mistake notebook.'
+          : 'Familiarity has been updated based on your answers.' }}
+      </p>
       <RouterLink class="button button-primary" to="/tasks">Back to Tasks</RouterLink>
     </section>
 
@@ -73,10 +77,11 @@
         </label>
       </div>
       <QuizChatBox
-        v-if="awaitingNext && displayQuestion"
+        v-if="awaitingNext && frozenQuestion && answeredSessionId"
+        :key="`${answeredSessionId}:${frozenQuestion.id}`"
         ref="tutorChatRef"
-        :session-id="quizStore.session?.id ?? ''"
-        :question-id="displayQuestion.id"
+        :session-id="answeredSessionId"
+        :question-id="frozenQuestion.id"
         :can-appeal="canAppeal"
         :question-index="displayIndex"
         @appeal-resolved="handleAppealResolved"
@@ -101,7 +106,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useVocabularyStore } from '@/stores/vocabulary';
 import { freshUrl, playAudio } from '@/utils/audio';
 import { playFeedbackSound, unlockFeedbackSound } from '@/utils/feedbackSound';
-import type { ListeningEntry, QuizQuestion, QuizSession } from '@/types/models';
+import type { ListeningEntry, QuizQuestion, QuizSession, VocabularyEntry } from '@/types/models';
 
 function normalizeKey(value: string) {
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -128,6 +133,7 @@ const feedback = ref('');
 const feedbackIsCorrect = ref(false);
 const awaitingNext = ref(false);
 const frozenQuestion = ref<QuizQuestion | null>(null);
+const answeredSessionId = ref('');
 const submittedAnswer = ref('');
 const submittedListeningAnswers = ref<string[]>([]);
 const lastAutoPlayedQuestionId = ref('');
@@ -156,8 +162,27 @@ onMounted(async () => {
 
   void settingsStore.fetchSettings().catch(() => undefined);
 
+  await loadQuizSession(String(route.params.id));
+});
+
+async function loadQuizSession(sessionId: string) {
+  error.value = '';
+  feedback.value = '';
+  awaitingNext.value = false;
+  frozenQuestion.value = null;
+  answeredSessionId.value = '';
+  submittedAnswer.value = '';
+  submittedListeningAnswers.value = [];
+  answer.value = '';
+  judgeReason.value = '';
+  judgePolished.value = '';
+  regeneratingImage.value = false;
+  if (quizStore.session?.id !== sessionId) {
+    quizStore.clear();
+  }
+
   try {
-    const session = await quizStore.load(String(route.params.id));
+    const session = await quizStore.load(sessionId);
     if (vocabularyStore.items.length === 0) {
       await vocabularyStore.fetchVocabulary().catch(() => undefined);
     }
@@ -167,7 +192,16 @@ onMounted(async () => {
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to load quiz.';
   }
-});
+}
+
+watch(
+  () => String(route.params.id ?? ''),
+  (nextId, prevId) => {
+    if (nextId && prevId && nextId !== prevId) {
+      void loadQuizSession(nextId);
+    }
+  },
+);
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleQuizKeydown);
@@ -248,6 +282,7 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
     autoPlayArmed.value = true;
     awaitingNext.value = false;
     frozenQuestion.value = null;
+    answeredSessionId.value = '';
     submittedAnswer.value = '';
     submittedListeningAnswers.value = [];
     feedback.value = '';
@@ -271,15 +306,19 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
   autoPlayArmed.value = false;
   frozenQuestion.value = question;
   try {
-    const data = await quizStore.submitAnswer(question.id, response);
+    const data = await quizStore.submitAnswer(question.id, response, payload?.blankAnswers);
     const answerRecord = data.session.answers.find((item) => item.questionId === question.id);
+    if (!answerRecord) {
+      throw new Error('Failed to record the answer for this question.');
+    }
+    answeredSessionId.value = data.session.id;
     submittedAnswer.value = response;
     submittedListeningAnswers.value = payload?.blankAnswers ? [...payload.blankAnswers] : [];
     awaitingNext.value = true;
-    judgeReason.value = answerRecord?.reason ?? '';
-    judgePolished.value = answerRecord?.corrected ?? '';
+    judgeReason.value = answerRecord.reason ?? '';
+    judgePolished.value = answerRecord.corrected ?? '';
 
-    const isCorrect = Boolean(answerRecord?.isCorrect);
+    const isCorrect = Boolean(answerRecord.isCorrect);
     feedbackIsCorrect.value = isCorrect;
     feedback.value = data.session.completed
       ? 'Press Enter again to finish.'
@@ -287,6 +326,7 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
     playCue(isCorrect ? 'correct' : 'incorrect');
   } catch (err) {
     frozenQuestion.value = null;
+    answeredSessionId.value = '';
     submittedListeningAnswers.value = [];
     error.value = err instanceof Error ? err.message : 'Failed to submit answer.';
   } finally {
@@ -328,7 +368,7 @@ async function regenerateQuestionImage() {
   regeneratingImage.value = true;
   try {
     const data = await api.regenerateQuizQuestionImage(session.id, question.id);
-    quizStore.setSession(data.session);
+    quizStore.mergeSessionUpdate(data.session);
     if (frozenQuestion.value?.id === question.id) {
       frozenQuestion.value = { ...frozenQuestion.value, imageUrl: data.imageUrl };
     }
@@ -339,11 +379,23 @@ async function regenerateQuestionImage() {
   }
 }
 
-function handleAppealResolved(payload: { session: QuizSession; accepted: boolean }) {
-  quizStore.setSession(payload.session);
-  if (payload.accepted) {
+function handleAppealResolved(payload: {
+  questionId: string;
+  session: QuizSession;
+  accepted: boolean;
+  vocabulary?: VocabularyEntry[];
+  listening?: ListeningEntry[];
+}) {
+  quizStore.mergeSessionUpdate(payload.session);
+  if (payload.vocabulary) {
+    vocabularyStore.setItems(payload.vocabulary);
+  }
+  if (payload.listening) {
+    listeningStore.applyEntries(payload.listening);
+  }
+  if (payload.accepted && frozenQuestion.value?.id === payload.questionId) {
     feedbackIsCorrect.value = true;
-    feedback.value = payload.session.completed
+    feedback.value = quizStore.session?.completed
       ? 'Press Enter again to finish.'
       : 'Press Enter again for next question.';
     playCue('correct');

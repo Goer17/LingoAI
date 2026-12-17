@@ -189,18 +189,19 @@ export function updateListeningSentenceText(id: string, sentence: string) {
 }
 
 /**
- * Apply quiz results by sentence: +1 for correct, -1 for wrong. `onlyReward`
- * ignores wrong answers (mistake reviews only ever reward).
+ * Apply quiz results by sentence: +1 for correct answers, unchanged for wrong
+ * answers.
  */
-export function applyListeningResults(results: Array<{ sentence: string; isCorrect: boolean }>, onlyReward = false) {
-  const bySentence = new Map(results.map((item) => [normalizeKey(item.sentence), item.isCorrect]));
+export function applyListeningResults(results: Array<{ sentence: string; isCorrect: boolean }>) {
+  const solved = new Set(
+    results.filter((item) => item.isCorrect).map((item) => normalizeKey(item.sentence)),
+  );
 
   for (const entry of listeningRepository.list()) {
-    const isCorrect = bySentence.get(normalizeKey(entry.sentence));
-    if (entry.known || isCorrect === undefined || (onlyReward && !isCorrect)) {
+    if (entry.known || !solved.has(normalizeKey(entry.sentence))) {
       continue;
     }
-    listeningRepository.save(shiftFamiliarity(entry, isCorrect ? 1 : -1, LISTENING_MAX_FAMILIARITY));
+    listeningRepository.save(shiftFamiliarity(entry, 1, LISTENING_MAX_FAMILIARITY));
   }
 
   return listeningRepository.list();

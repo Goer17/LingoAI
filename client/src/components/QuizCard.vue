@@ -234,11 +234,13 @@ const maskedSentence = computed(() => {
   return `${source.slice(0, index)}${mask}${source.slice(index + answer.length)}`;
 });
 
-const showInlineListeningBlanks = computed(() => (
-  props.question?.type === 'listening'
-  && Array.isArray(props.question.blanks)
-  && props.question.blanks.length > 0
+const sortedListeningBlanks = computed(() => (
+  props.question?.type === 'listening' && Array.isArray(props.question.blanks)
+    ? props.question.blanks.slice().sort((a, b) => a.start - b.start)
+    : []
 ));
+
+const showInlineListeningBlanks = computed(() => sortedListeningBlanks.value.length > 0);
 
 const listeningAnswers = ref<string[]>([]);
 const blankRefs = ref<Array<HTMLInputElement | null>>([]);
@@ -279,11 +281,11 @@ const fillBlankSegments = computed(() => {
 
 const listeningSegments = computed(() => {
   const question = props.question;
-  if (!question || !showInlineListeningBlanks.value || !question.blanks) {
+  if (!question || !showInlineListeningBlanks.value) {
     return [];
   }
 
-  const blanks = question.blanks.slice().sort((a, b) => a.start - b.start);
+  const blanks = sortedListeningBlanks.value;
   const output: Array<
     { key: string; type: 'text'; text: string }
     | { key: string; type: 'blank'; blankIndex: number; blank: (typeof blanks)[number] }
@@ -458,11 +460,11 @@ function handleBlankKeydown(event: KeyboardEvent, index: number) {
 
 function buildListeningResponse() {
   const question = props.question;
-  if (!question || !showInlineListeningBlanks.value || !question.blanks) {
+  if (!question || !showInlineListeningBlanks.value) {
     return '';
   }
 
-  const blanks = question.blanks.slice().sort((a, b) => a.start - b.start);
+  const blanks = sortedListeningBlanks.value;
   let cursor = 0;
   let output = '';
   for (let i = 0; i < blanks.length; i += 1) {
@@ -503,12 +505,13 @@ function getBlankWidth(answer: string) {
 }
 
 function isIncorrectBlank(index: number) {
-  if (!showListeningCorrection.value || !props.question?.blanks?.[index]) {
+  const blank = sortedListeningBlanks.value[index];
+  if (!showListeningCorrection.value || !blank) {
     return false;
   }
 
   return normalizeComparison(displayListeningAnswers.value[index] ?? '')
-    !== normalizeComparison(props.question.blanks[index].answer);
+    !== normalizeComparison(blank.answer);
 }
 
 function normalizeComparison(value: string) {

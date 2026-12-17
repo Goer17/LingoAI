@@ -76,7 +76,13 @@ export interface AnswerVerdict {
  * model's) the response is compared with the answer, its variants and the
  * aliases learned from earlier appeals. Re-answering is ignored.
  */
-export function recordAnswer(session: QuizSession, question: QuizQuestion, response: string, verdict?: AnswerVerdict) {
+export function recordAnswer(
+  session: QuizSession,
+  question: QuizQuestion,
+  response: string,
+  verdict?: AnswerVerdict,
+  blankAnswers?: string[],
+) {
   if (session.answers.some((item) => item.questionId === question.id)) {
     return session;
   }
@@ -94,6 +100,7 @@ export function recordAnswer(session: QuizSession, question: QuizQuestion, respo
       questionId: question.id,
       response,
       isCorrect,
+      ...(blankAnswers && blankAnswers.length > 0 ? { blankAnswers } : {}),
       ...(verdict?.reason ? { reason: verdict.reason } : {}),
       ...(verdict?.corrected ? { corrected: verdict.corrected } : {}),
     },
@@ -102,7 +109,7 @@ export function recordAnswer(session: QuizSession, question: QuizQuestion, respo
   return saveQuizSession({
     ...session,
     answers,
-    currentIndex: Math.min(session.currentIndex + 1, session.questions.length),
+    currentIndex: Math.min(Math.max(session.currentIndex + 1, answers.length), session.questions.length),
     completed: answers.length >= session.questions.length,
   });
 }

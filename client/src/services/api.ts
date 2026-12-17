@@ -98,11 +98,20 @@ export const api = {
 
   // Quiz
   getQuiz: (sessionId: string) => get<QuizSession>(`/quiz/${id(sessionId)}`),
-  submitQuizAnswer: (sessionId: string, questionId: string, response: string) => (
-    post<QuizAnswerResult>(`/quiz/${id(sessionId)}/answer`, { questionId, response })
+  submitQuizAnswer: (sessionId: string, questionId: string, response: string, blankAnswers?: string[]) => (
+    post<QuizAnswerResult>(
+      `/quiz/${id(sessionId)}/answer`,
+      blankAnswers ? { questionId, response, blankAnswers } : { questionId, response },
+    )
   ),
   appealQuizAnswer: (sessionId: string, questionId: string) => (
-    post<{ accepted: boolean; reason: string; session: QuizSession }>(`/quiz/${id(sessionId)}/appeal`, { questionId })
+    post<{
+      accepted: boolean;
+      reason: string;
+      session: QuizSession;
+      vocabulary?: VocabularyEntry[];
+      listening?: ListeningEntry[];
+    }>(`/quiz/${id(sessionId)}/appeal`, { questionId })
   ),
   regenerateQuizQuestionImage: (sessionId: string, questionId: string) => (
     post<{ imageUrl: string; session: QuizSession }>(`/quiz/${id(sessionId)}/questions/${id(questionId)}/regenerate-image`)

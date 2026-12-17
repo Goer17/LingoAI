@@ -1,7 +1,7 @@
 import { createQuizAppealPrompt } from '../prompts/quizAppealPrompt.js';
 import { createQuizQuestionChatPrompt } from '../prompts/quizQuestionChatPrompt.js';
 import { createTranslationJudgePrompt } from '../prompts/expressionJudgePrompt.js';
-import type { QuizQuestion, QuizSession } from '../types/models.js';
+import type { QuizSession } from '../types/models.js';
 import { AppError, found } from '../utils/http.js';
 import { judgeQuizAppeal, judgeTranslation, streamChat } from './ai/llm.js';
 import { applyExpressionAnswer, completeExpressionSession } from './expressionPracticeService.js';
@@ -31,13 +31,6 @@ function loadAnswered(sessionId: string, questionId: string) {
   return { session, question, answer };
 }
 
-function answeredQuestions(session: QuizSession, correct: boolean): QuizQuestion[] {
-  return session.answers
-    .filter((answer) => answer.isCorrect === correct)
-    .map((answer) => session.questions.find((question) => question.id === answer.questionId))
-    .filter((question): question is QuizQuestion => Boolean(question));
-}
-
 /**
  * Side effects of a finished session: the producing task is consumed,
  * mistakes are recorded/cleared and familiarity moves. Returns refreshed
@@ -61,36 +54,39 @@ function completeSession(session: QuizSession) {
     case 'expression_task':
       completeExpressionSession(session);
       return {};
-    case 'mistake_review': {
-      // Reviews only reward: solved items gain one familiarity point.
-      const solved = answeredQuestions(session, true);
-      return {
-        vocabulary: applyWordResults(solved.filter((q) => q.type === 'fill_blank').map((q) => ({ word: q.word, isCorrect: true })), true),
-        listening: applyListeningResults(solved.filter((q) => q.type === 'listening').map((q) => ({ sentence: q.sentence, isCorrect: true })), true),
-      };
-    }
+    case 'mistake_review':
+      // Mistake review never changes vocabulary/listening familiarity.
+      return {};
     default:
       return {};
   }
 }
 
 /** Grade and store one answer; translation answers are judged by the model. */
-export async function answerQuestion(sessionId: string, questionId: string, response: string) {
-  const { session, question } = loadQuestion(sessionId, questionId);
+export async function answerQuestion(
+  sessionId: string,
+  questionId: string,
+  response: string,
+  blankAnswers?: string[],
+) {
+  const initial = loadQuestion(sessionId, questionId);
 
   let verdict: AnswerVerdict | undefined;
-  if (question.type === 'translation') {
+  if (initial.question.type === 'translation') {
     const judged = await judgeTranslation(createTranslationJudgePrompt({
-      chinese: question.sentence,
-      reference: question.answer,
+      chinese: initial.question.sentence,
+      reference: initial.question.answer,
       answer: response,
     }));
     verdict = { isCorrect: judged.isCorrect, reason: judged.reason, corrected: judged.corrected };
   }
 
+  // Re-load after any async call so concurrent updates (e.g. image regen / appeal)
+  // are never overwritten with a stale session snapshot.
+  const { session, question } = loadQuestion(sessionId, questionId);
   const alreadyAnswered = session.answers.some((item) => item.questionId === question.id);
   const wasCompleted = session.completed;
-  const updated = recordAnswer(session, question, response, verdict);
+  const updated = recordAnswer(session, question, response, verdict, blankAnswers);
   if (!alreadyAnswered && session.sourceType === 'expression_task') {
     const recorded = updated.answers.find((item) => item.questionId === question.id);
     if (recorded) {
@@ -107,45 +103,60 @@ export async function answerQuestion(sessionId: string, questionId: string, resp
  * future quizzes and the grade flips to correct.
  */
 export async function appealAnswer(sessionId: string, questionId: string) {
-  const { session, question, answer } = loadAnswered(sessionId, questionId);
+  const initial = loadAnswered(sessionId, questionId);
 
   const verdict = await judgeQuizAppeal(
     createQuizAppealPrompt({
-      word: question.word,
-      sentence: question.sentence,
-      type: question.type,
-      answer: question.answer,
-      answerVariants: question.answerVariants,
-      userResponse: answer.response,
-      hasImage: Boolean(question.imageUrl),
+      word: initial.question.word,
+      sentence: initial.question.sentence,
+      type: initial.question.type,
+      answer: initial.question.answer,
+      answerVariants: initial.question.answerVariants,
+      userResponse: initial.answer.response,
+      hasImage: Boolean(initial.question.imageUrl),
     }),
-    getImageDataUrl(question.imageUrl),
+    getImageDataUrl(initial.question.imageUrl),
   );
 
+  // Re-load after the AI judge finishes so answers submitted in the meantime
+  // are preserved instead of overwritten.
+  const { session, question, answer } = loadAnswered(sessionId, questionId);
+  const wasIncorrect = !answer.isCorrect;
+
   let updated = session;
+  let notebook: { vocabulary?: ReturnType<typeof applyWordResults>; listening?: ReturnType<typeof applyListeningResults> } = {};
   if (verdict.acceptable) {
     updated = acceptAnswerVariant(session, question, answer.response);
-    if (!answer.isCorrect) {
+    if (wasIncorrect) {
       updated = markAnswerCorrect(updated, question.id);
     }
     if (updated.completed) {
       forgetMistakeFor(question);
       clearSolvedMistakes(updated);
+      if (wasIncorrect) {
+        if (updated.sourceType === 'vocabulary_task') {
+          notebook = { vocabulary: applyWordResults([{ word: question.word, isCorrect: true }]) };
+        } else if (updated.sourceType === 'listening_task') {
+          notebook = { listening: applyListeningResults([{ sentence: question.sentence, isCorrect: true }]) };
+        }
+      }
     }
   }
 
-  return { accepted: verdict.acceptable, reason: verdict.reason, session: updated };
+  return { accepted: verdict.acceptable, reason: verdict.reason, session: updated, ...notebook };
 }
 
 /** Generate a new illustration for one fill-in-the-blank question. */
 export async function regenerateQuestionImage(sessionId: string, questionId: string) {
-  const { session, question } = loadQuestion(sessionId, questionId);
+  const { question } = loadQuestion(sessionId, questionId);
   if (question.type !== 'fill_blank') {
     throw new AppError('Only fill-in-the-blank questions have images.');
   }
 
   const { imageUrl } = await getOrCreateSentenceImage(question.sentence, { word: question.word, force: true });
-  return { imageUrl, session: updateQuizQuestion(session, question.id, (item) => ({ ...item, imageUrl })) };
+  // Re-load the latest session after image generation so subsequent answers are never wiped out.
+  const { session: latest } = loadQuestion(sessionId, questionId);
+  return { imageUrl, session: updateQuizQuestion(latest, question.id, (item) => ({ ...item, imageUrl })) };
 }
 
 /** Tutor chat about an answered question (history lives in the client). */

@@ -2,9 +2,9 @@ import { mistakeRepository } from '../db/repositories.js';
 import { ensureListeningMaskedSentence } from './fillBlankService.js';
 import { getOrCreateSentenceImage } from './imageService.js';
 import { createQuizSession } from './quizService.js';
-import type { MistakeEntry, QuizQuestion, QuizSession } from '../types/models.js';
+import type { MistakeEntry, QuizBlank, QuizQuestion, QuizSession } from '../types/models.js';
 import { createId } from '../utils/id.js';
-import { nowIso } from '../utils/text.js';
+import { escapeRegExp, normalizeKey, nowIso } from '../utils/text.js';
 
 const REVIEW_SIZE = 10;
 
@@ -21,6 +21,51 @@ export function listMistakes() {
   return mistakeRepository.list();
 }
 
+/**
+ * Fallback parser when a listening answer was submitted without per-blank
+ * inputs: align `response` against the fixed literal segments around `blanks`.
+ */
+function parseBlankResponsesFromSentence(sentence: string, blanks: QuizBlank[], response: string): string[] | null {
+  let cursor = 0;
+  let pattern = '^';
+  for (const blank of blanks) {
+    const literal = sentence.slice(cursor, blank.start);
+    pattern += escapeRegExp(literal).replace(/\s+/g, '\\s+');
+    pattern += '(.*?)';
+    cursor = blank.end;
+  }
+  const tail = sentence.slice(cursor);
+  pattern += `${escapeRegExp(tail).replace(/\s+/g, '\\s+')}$`;
+
+  const match = response.trim().match(new RegExp(pattern, 'i'));
+  return match ? match.slice(1) : null;
+}
+
+/**
+ * For inline listening questions (精听填词), narrow `blanks` to only the words
+ * the learner missed in this attempt so the mistake review only blanks those.
+ */
+function extractMissedBlanks(
+  question: QuizQuestion,
+  answer: QuizSession['answers'][number],
+): QuizBlank[] | undefined {
+  if (question.type !== 'listening' || !question.blanks?.length) {
+    return question.blanks;
+  }
+
+  const sorted = question.blanks.slice().sort((a, b) => a.start - b.start);
+  const inputs = answer.blankAnswers && answer.blankAnswers.length === sorted.length
+    ? answer.blankAnswers
+    : parseBlankResponsesFromSentence(question.sentence, sorted, answer.response);
+
+  if (!inputs) {
+    return sorted;
+  }
+
+  const missed = sorted.filter((blank, index) => normalizeKey(inputs[index] ?? '') !== normalizeKey(blank.answer));
+  return missed.length > 0 ? missed : sorted;
+}
+
 /** Record every wrong answer of a finished session (deduplicated by content). */
 export function recordMistakes(session: QuizSession) {
   const existing = mistakeRepository.list();
@@ -32,6 +77,7 @@ export function recordMistakes(session: QuizSession) {
     }
 
     const now = nowIso();
+    const blanks = extractMissedBlanks(question, answer);
     const draft = {
       type: question.type,
       word: question.word,
@@ -40,12 +86,19 @@ export function recordMistakes(session: QuizSession) {
       ttsText: question.ttsText,
       audioUrl: question.audioUrl,
       imageUrl: question.imageUrl,
-      blanks: question.blanks,
+      blanks,
     };
 
-    const matched = existing.find((item) => sameMistake(item, draft));
-    if (matched) {
-      mistakeRepository.save({ ...matched, updatedAt: now });
+    const matchedIndex = existing.findIndex((item) => sameMistake(item, draft));
+    if (matchedIndex >= 0) {
+      const matched = existing[matchedIndex];
+      const updated: MistakeEntry = {
+        ...matched,
+        ...(blanks ? { blanks } : {}),
+        updatedAt: now,
+      };
+      mistakeRepository.save(updated);
+      existing[matchedIndex] = updated;
       continue;
     }
 

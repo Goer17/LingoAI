@@ -111,6 +111,8 @@ export interface QuizSession {
     questionId: string;
     response: string;
     isCorrect: boolean;
+    /** Inline listening questions: per-blank learner inputs in blank order. */
+    blankAnswers?: string[];
     /** Translation questions: the model's verdict text. */
     reason?: string;
     corrected?: string;

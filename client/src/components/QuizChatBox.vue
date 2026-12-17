@@ -54,7 +54,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Scale } from 'lucide-vue-next';
 import { api } from '@/services/api';
 import { renderMarkdown } from '@/utils/markdown';
-import type { QuizSession } from '@/types/models';
+import type { ListeningEntry, QuizSession, VocabularyEntry } from '@/types/models';
 
 interface ChatMsg {
   role: 'user' | 'assistant';
@@ -69,7 +69,13 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  'appeal-resolved': [payload: { session: QuizSession; accepted: boolean }];
+  'appeal-resolved': [payload: {
+    questionId: string;
+    session: QuizSession;
+    accepted: boolean;
+    vocabulary?: VocabularyEntry[];
+    listening?: ListeningEntry[];
+  }];
   /** Esc leaves the composer so the quiz regains keyboard focus. */
   dismiss: [];
 }>();
@@ -164,11 +170,12 @@ function handleEscape() {
 defineExpose({ focusInput });
 
 watch(
-  () => props.questionIndex,
+  () => [props.sessionId, props.questionId, props.questionIndex] as const,
   () => {
     chatMessages.value = [];
     draft.value = '';
     error.value = '';
+    loading.value = false;
     appealAccepted.value = false;
     appealing.value = false;
   },
@@ -187,9 +194,12 @@ watch(
 );
 
 async function handleAppeal() {
-  if (appealing.value || loading.value) {
+  if (appealing.value || loading.value || !props.sessionId || !props.questionId) {
     return;
   }
+
+  const targetSessionId = props.sessionId;
+  const targetQuestionId = props.questionId;
 
   appealing.value = true;
   error.value = '';
@@ -202,38 +212,50 @@ async function handleAppeal() {
   ];
 
   try {
-    const result = await api.appealQuizAnswer(props.sessionId, props.questionId);
-    const verdictLine = result.accepted
-      ? '**Re-judged: Correct.**'
-      : '**Re-judged: Still incorrect.**';
-    chatMessages.value = [
-      ...chatMessages.value,
-      {
-        role: 'assistant',
-        content: `${verdictLine}\n\n${result.reason}`,
-      },
-    ];
+    const result = await api.appealQuizAnswer(targetSessionId, targetQuestionId);
+    if (props.sessionId === targetSessionId && props.questionId === targetQuestionId) {
+      const verdictLine = result.accepted
+        ? '**Re-judged: Correct.**'
+        : '**Re-judged: Still incorrect.**';
+      chatMessages.value = [
+        ...chatMessages.value,
+        {
+          role: 'assistant',
+          content: `${verdictLine}\n\n${result.reason}`,
+        },
+      ];
 
-    if (result.accepted) {
-      appealAccepted.value = true;
+      if (result.accepted) {
+        appealAccepted.value = true;
+      }
     }
 
     emit('appeal-resolved', {
+      questionId: targetQuestionId,
       session: result.session,
       accepted: result.accepted,
+      vocabulary: result.vocabulary,
+      listening: result.listening,
     });
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Appeal failed.';
+    if (props.sessionId === targetSessionId && props.questionId === targetQuestionId) {
+      error.value = err instanceof Error ? err.message : 'Appeal failed.';
+    }
   } finally {
-    appealing.value = false;
+    if (props.sessionId === targetSessionId && props.questionId === targetQuestionId) {
+      appealing.value = false;
+    }
   }
 }
 
 async function handleSend() {
   const text = draft.value.trim();
-  if (!text || loading.value) {
+  if (!text || loading.value || !props.sessionId || !props.questionId) {
     return;
   }
+
+  const targetSessionId = props.sessionId;
+  const targetQuestionId = props.questionId;
 
   draft.value = '';
   const userMsg: ChatMsg = { role: 'user', content: text };
@@ -250,21 +272,28 @@ async function handleSend() {
     const assistantIndex = chatMessages.value.length - 1;
 
     await api.streamQuizQuestionChat(
-      props.sessionId,
-      props.questionId,
+      targetSessionId,
+      targetQuestionId,
       history,
       text,
       (chunk) => {
+        if (props.sessionId !== targetSessionId || props.questionId !== targetQuestionId) {
+          return;
+        }
         streamedContent += chunk;
         chatMessages.value[assistantIndex] = { ...assistantMsg, content: streamedContent };
       },
     );
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Chat failed.';
-    // Remove the empty assistant bubble on error.
-    chatMessages.value = chatMessages.value.filter((m) => m.content !== '');
+    if (props.sessionId === targetSessionId && props.questionId === targetQuestionId) {
+      error.value = err instanceof Error ? err.message : 'Chat failed.';
+      // Remove the empty assistant bubble on error.
+      chatMessages.value = chatMessages.value.filter((m) => m.content !== '');
+    }
   } finally {
-    loading.value = false;
+    if (props.sessionId === targetSessionId && props.questionId === targetQuestionId) {
+      loading.value = false;
+    }
   }
 }
 </script>

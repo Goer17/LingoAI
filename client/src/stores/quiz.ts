@@ -14,16 +14,46 @@ export const useQuizStore = defineStore('quiz', () => {
     return session.value;
   }
 
+  function clear() {
+    session.value = null;
+  }
+
   function setSession(next: QuizSession) {
     session.value = next;
   }
 
-  async function submitAnswer(questionId: string, response: string) {
+  /**
+   * Merge an async server session update (e.g. image regeneration or appeal)
+   * without ever rolling back answers or progress recorded while it was in flight.
+   */
+  function mergeSessionUpdate(next: QuizSession) {
+    const current = session.value;
+    if (!current || current.id !== next.id) {
+      return;
+    }
+    if (next.answers.length >= current.answers.length) {
+      session.value = next;
+      return;
+    }
+
+    const updatedQuestions = new Map(next.questions.map((item) => [item.id, item]));
+    const updatedAnswers = new Map(next.answers.map((item) => [item.questionId, item]));
+    session.value = {
+      ...current,
+      questions: current.questions.map((item) => updatedQuestions.get(item.id) ?? item),
+      answers: current.answers.map((item) => {
+        const incoming = updatedAnswers.get(item.questionId);
+        return incoming && incoming.isCorrect ? { ...item, isCorrect: true } : item;
+      }),
+    };
+  }
+
+  async function submitAnswer(questionId: string, response: string, blankAnswers?: string[]) {
     if (!session.value) {
       throw new Error('No quiz session loaded.');
     }
 
-    const data = await api.submitQuizAnswer(session.value.id, questionId, response);
+    const data = await api.submitQuizAnswer(session.value.id, questionId, response, blankAnswers);
     session.value = data.session;
     if (data.vocabulary) {
       useVocabularyStore().setItems(data.vocabulary);
@@ -37,7 +67,9 @@ export const useQuizStore = defineStore('quiz', () => {
   return {
     session,
     load,
+    clear,
     setSession,
+    mergeSessionUpdate,
     submitAnswer,
   };
 });
