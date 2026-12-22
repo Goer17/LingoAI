@@ -8,7 +8,7 @@
     >
       known
     </span>
-    <template v-else>
+    <span v-else class="fam-box">
       <span class="fam-slot">
         <span
           v-if="floatingDelta"
@@ -27,7 +27,7 @@
         </span>
       </span>
       <span class="fam-max"> / {{ max }}</span>
-    </template>
+    </span>
   </span>
 </template>
 
