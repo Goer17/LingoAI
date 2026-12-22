@@ -1,6 +1,6 @@
 <template>
   <span class="fam-badge" :title="badgeTitle">
-    <span>familiarity </span>
+    <span>familiarity</span>
     <span class="fam-slot">
       <span
         v-if="floatingDelta"
