@@ -22,35 +22,35 @@
 
       <p v-if="activeItems.length === 0 && knownItems.length === 0" class="empty-copy">No saved words yet.</p>
       <p v-else-if="activeItems.length === 0" class="empty-copy">All saved words are marked known.</p>
+    </div>
 
-      <div v-if="knownItems.length > 0" class="known-collapse">
+    <div v-if="knownItems.length > 0" class="known-collapse">
+      <button
+        type="button"
+        class="known-collapse-toggle"
+        :aria-expanded="showKnown"
+        @click="showKnown = !showKnown"
+      >
+        <span class="known-collapse-label">
+          <ChevronDown v-if="showKnown" :size="15" />
+          <ChevronRight v-else :size="15" />
+          <span>Known</span>
+        </span>
+        <span class="known-collapse-count">{{ knownItems.length }}</span>
+      </button>
+
+      <div v-if="showKnown" class="known-collapse-list">
         <button
+          v-for="item in knownItems"
+          :key="item.id"
           type="button"
-          class="known-collapse-toggle"
-          :aria-expanded="showKnown"
-          @click="showKnown = !showKnown"
+          class="word-row is-known"
+          :class="{ active: item.id === selectedId }"
+          @click="$emit('select', item.id)"
         >
-          <span class="known-collapse-label">
-            <ChevronDown v-if="showKnown" :size="15" />
-            <ChevronRight v-else :size="15" />
-            <span>Known</span>
-          </span>
-          <span class="known-collapse-count">{{ knownItems.length }}</span>
+          <span>{{ item.text }}</span>
+          <span class="familiarity-pill known">Known</span>
         </button>
-
-        <div v-if="showKnown" class="known-collapse-list">
-          <button
-            v-for="item in knownItems"
-            :key="item.id"
-            type="button"
-            class="word-row is-known"
-            :class="{ active: item.id === selectedId }"
-            @click="$emit('select', item.id)"
-          >
-            <span>{{ item.text }}</span>
-            <span class="familiarity-pill known">Known</span>
-          </button>
-        </div>
       </div>
     </div>
   </section>

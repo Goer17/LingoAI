@@ -91,37 +91,37 @@
             <p v-if="activeItems.length === 0" class="empty-copy">
               All sentences in this group are marked known.
             </p>
+          </div>
 
-            <div v-if="knownItems.length > 0" class="known-collapse">
+          <div v-if="knownItems.length > 0" class="known-collapse">
+            <button
+              type="button"
+              class="known-collapse-toggle"
+              :aria-expanded="showKnown"
+              @click="showKnown = !showKnown"
+            >
+              <span class="known-collapse-label">
+                <ChevronDown v-if="showKnown" :size="15" />
+                <ChevronRight v-else :size="15" />
+                <span>Known</span>
+              </span>
+              <span class="known-collapse-count">{{ knownItems.length }}</span>
+            </button>
+
+            <div v-if="showKnown" class="known-collapse-list">
               <button
+                v-for="item in knownItems"
+                :key="item.id"
+                class="word-row is-known"
+                :class="{ active: store.selectedId === item.id }"
                 type="button"
-                class="known-collapse-toggle"
-                :aria-expanded="showKnown"
-                @click="showKnown = !showKnown"
+                @click="store.select(item.id)"
               >
-                <span class="known-collapse-label">
-                  <ChevronDown v-if="showKnown" :size="15" />
-                  <ChevronRight v-else :size="15" />
-                  <span>Known</span>
-                </span>
-                <span class="known-collapse-count">{{ knownItems.length }}</span>
+                <div class="task-main sentence-item-main">
+                  <p class="sentence-item-text">{{ item.sentence }}</p>
+                  <p class="muted-text sentence-item-familiarity">Known</p>
+                </div>
               </button>
-
-              <div v-if="showKnown" class="known-collapse-list">
-                <button
-                  v-for="item in knownItems"
-                  :key="item.id"
-                  class="word-row is-known"
-                  :class="{ active: store.selectedId === item.id }"
-                  type="button"
-                  @click="store.select(item.id)"
-                >
-                  <div class="task-main sentence-item-main">
-                    <p class="sentence-item-text">{{ item.sentence }}</p>
-                    <p class="muted-text sentence-item-familiarity">Known</p>
-                  </div>
-                </button>
-              </div>
             </div>
           </div>
         </div>

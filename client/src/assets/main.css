@@ -4269,8 +4269,8 @@ select:focus {
 /* Collapsible Known section at the bottom of word / sentence lists ------ */
 
 .known-collapse {
-  margin-top: 0.35rem;
-  padding-top: 0.65rem;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
   border-top: 1px dashed var(--line);
 }
 
@@ -4320,6 +4320,8 @@ select:focus {
   flex-direction: column;
   gap: 0.65rem;
   margin-top: 0.65rem;
+  max-height: 240px;
+  overflow: auto;
 }
 
 .word-row.is-known {
