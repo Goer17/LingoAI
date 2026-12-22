@@ -23,7 +23,9 @@
               </button>
             </div>
           </form>
-          <p class="subtle-copy">familiarity {{ sentence.familiarity }}{{ sentence.known ? ' · known' : '' }}</p>
+          <p class="subtle-copy">
+            <FamiliarityBadge :familiarity="sentence.familiarity" :known="sentence.known" :change="familiarityChange" />
+          </p>
         </div>
         <div class="result-actions">
           <button
@@ -115,7 +117,8 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { Check, Pencil, RefreshCw, Volume2 } from 'lucide-vue-next';
 import { renderMarkdown } from '@/utils/markdown';
-import type { ListeningEntry } from '@/types/models';
+import FamiliarityBadge from '@/components/FamiliarityBadge.vue';
+import type { FamiliarityChange, ListeningEntry } from '@/types/models';
 
 const draft = ref('');
 const chatHistoryRef = ref<HTMLElement | null>(null);
@@ -128,6 +131,7 @@ const props = defineProps<{
   /** Show the inline sentence editor. Off by default so the quiz reveal card
    *  (which reuses this panel) stays read-only. */
   editable?: boolean;
+  familiarityChange?: FamiliarityChange | null;
 }>();
 
 const emit = defineEmits<{

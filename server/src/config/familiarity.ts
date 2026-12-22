@@ -3,6 +3,10 @@
  *  (sorted last) but is never picked for quizzes again. */
 export const VOCABULARY_MAX_FAMILIARITY = 16;
 
+/** Vocabulary words at or above this familiarity lose 1 point on a wrong answer
+ *  in regular vocabulary quizzes; below it, wrong answers leave familiarity unchanged. */
+export const VOCABULARY_DECAY_THRESHOLD = 12;
+
 /** Listening sentences stop growing past this familiarity; beyond it they
  *  become "known". Sentences at LISTENING_FULL_BLANK_FAMILIARITY and above
  *  are quizzed with the whole sentence blanked. */

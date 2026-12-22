@@ -152,9 +152,23 @@ export interface LearningTask {
   dailyDate?: string;
 }
 
-/** Answer response; a finished session also returns the refreshed notebooks. */
+export interface FamiliarityChange {
+  kind: 'word' | 'listening';
+  id: string;
+  before: number;
+  after: number;
+  delta: number;
+  becameKnown: boolean;
+  /** Client-assigned key so repeated updates (e.g. after appeal) replay the animation. */
+  key?: string;
+}
+
+/** Answer response; includes per-question familiarity updates and finished notebooks. */
 export interface QuizAnswerResult {
   session: QuizSession;
+  updatedWord?: VocabularyEntry;
+  updatedListening?: ListeningEntry;
+  familiarityChange?: FamiliarityChange;
   vocabulary?: VocabularyEntry[];
   listening?: ListeningEntry[];
 }

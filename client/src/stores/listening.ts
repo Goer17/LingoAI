@@ -130,6 +130,7 @@ export const useListeningStore = defineStore('listening', () => {
     selectedGroupId,
     selected,
     selectedGroup,
+    replaceEntry,
     applyEntries,
     fetchItems,
     fetchGroups,

@@ -42,6 +42,7 @@
           :hide-note="true"
           :hide-chat="true"
           :hide-delete="true"
+          :familiarity-change="wordFamiliarityChange"
           @toggle-translation="showChinese = !showChinese"
           @play-audio="playAnswerWordAudio"
           @regenerate-audio="regenerateAnswerWordAudio"
@@ -53,6 +54,7 @@
           :hide-note="true"
           :hide-chat="true"
           :hide-delete="true"
+          :familiarity-change="listeningFamiliarityChange"
           @play-audio="playAnswerSentenceAudio"
           @regenerate-audio="regenerateAnswerSentenceAudio"
         />
@@ -106,7 +108,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useVocabularyStore } from '@/stores/vocabulary';
 import { freshUrl, playAudio } from '@/utils/audio';
 import { playFeedbackSound, unlockFeedbackSound } from '@/utils/feedbackSound';
-import type { ListeningEntry, QuizQuestion, QuizSession, VocabularyEntry } from '@/types/models';
+import type { FamiliarityChange, ListeningEntry, QuizQuestion, QuizSession, VocabularyEntry } from '@/types/models';
 
 function normalizeKey(value: string) {
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -144,7 +146,8 @@ const listeningEntries = ref<ListeningEntry[]>([]);
 const noteDraft = ref('');
 const noteSaving = ref(false);
 const noteError = ref('');
-const regeneratingImage = ref(false);
+const regeneratingQuestionIds = ref(new Set<string>());
+const currentFamiliarityChange = ref<FamiliarityChange | null>(null);
 const judgeReason = ref('');
 const judgePolished = ref('');
 const tutorChatRef = ref<{ focusInput: () => void } | null>(null);
@@ -176,7 +179,8 @@ async function loadQuizSession(sessionId: string) {
   answer.value = '';
   judgeReason.value = '';
   judgePolished.value = '';
-  regeneratingImage.value = false;
+  currentFamiliarityChange.value = null;
+  regeneratingQuestionIds.value = new Set();
   if (quizStore.session?.id !== sessionId) {
     quizStore.clear();
   }
@@ -216,6 +220,9 @@ const score = computed(() => quizStore.session?.answers.filter((item) => item.is
 const displayQuestion = computed(() => (
   awaitingNext.value || submitting.value ? frozenQuestion.value ?? currentQuestion.value : currentQuestion.value
 ));
+const regeneratingImage = computed(() => Boolean(
+  displayQuestion.value?.id && regeneratingQuestionIds.value.has(displayQuestion.value.id),
+));
 const displayIndex = computed(() => (awaitingNext.value ? Math.max(currentIndex.value - 1, 0) : currentIndex.value));
 
 const answerWordEntry = computed(() => {
@@ -248,6 +255,22 @@ const answerSentenceEntry = computed(() => {
   const candidates = [...listeningStore.items, ...listeningEntries.value];
   return candidates.find((item) => normalizeKey(item.sentence) === target) ?? null;
 });
+
+const wordFamiliarityChange = computed(() => (
+  currentFamiliarityChange.value
+  && currentFamiliarityChange.value.kind === 'word'
+  && currentFamiliarityChange.value.id === answerWordEntry.value?.id
+    ? currentFamiliarityChange.value
+    : null
+));
+
+const listeningFamiliarityChange = computed(() => (
+  currentFamiliarityChange.value
+  && currentFamiliarityChange.value.kind === 'listening'
+  && currentFamiliarityChange.value.id === answerSentenceEntry.value?.id
+    ? currentFamiliarityChange.value
+    : null
+));
 
 const answerSentenceText = computed(() => (
   answerSentenceEntry.value?.sentence ?? displayQuestion.value?.sentence ?? ''
@@ -289,6 +312,7 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
     answer.value = '';
     judgeReason.value = '';
     judgePolished.value = '';
+    currentFamiliarityChange.value = null;
     return;
   }
 
@@ -311,6 +335,15 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
     if (!answerRecord) {
       throw new Error('Failed to record the answer for this question.');
     }
+    if (data.updatedListening) {
+      const updatedEntry = data.updatedListening;
+      listeningEntries.value = listeningEntries.value.some((item) => item.id === updatedEntry.id)
+        ? listeningEntries.value.map((item) => (item.id === updatedEntry.id ? updatedEntry : item))
+        : [...listeningEntries.value, updatedEntry];
+    }
+    currentFamiliarityChange.value = data.familiarityChange
+      ? { ...data.familiarityChange, key: `${question.id}:${Date.now()}` }
+      : null;
     answeredSessionId.value = data.session.id;
     submittedAnswer.value = response;
     submittedListeningAnswers.value = payload?.blankAnswers ? [...payload.blankAnswers] : [];
@@ -360,22 +393,32 @@ async function saveNote() {
 async function regenerateQuestionImage() {
   const question = displayQuestion.value;
   const session = quizStore.session;
-  if (!question || !session || regeneratingImage.value) {
+  if (!question || !session || regeneratingQuestionIds.value.has(question.id)) {
     return;
   }
 
+  const targetSessionId = session.id;
+  const targetQuestionId = question.id;
+
   error.value = '';
-  regeneratingImage.value = true;
+  const nextSet = new Set(regeneratingQuestionIds.value);
+  nextSet.add(targetQuestionId);
+  regeneratingQuestionIds.value = nextSet;
+
   try {
-    const data = await api.regenerateQuizQuestionImage(session.id, question.id);
-    quizStore.mergeSessionUpdate(data.session);
-    if (frozenQuestion.value?.id === question.id) {
+    const data = await api.regenerateQuizQuestionImage(targetSessionId, targetQuestionId);
+    quizStore.patchQuestionImage(targetSessionId, targetQuestionId, data.imageUrl);
+    if (frozenQuestion.value?.id === targetQuestionId) {
       frozenQuestion.value = { ...frozenQuestion.value, imageUrl: data.imageUrl };
     }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Image regeneration failed.';
+    if (displayQuestion.value?.id === targetQuestionId) {
+      error.value = err instanceof Error ? err.message : 'Image regeneration failed.';
+    }
   } finally {
-    regeneratingImage.value = false;
+    const afterSet = new Set(regeneratingQuestionIds.value);
+    afterSet.delete(targetQuestionId);
+    regeneratingQuestionIds.value = afterSet;
   }
 }
 
@@ -383,17 +426,34 @@ function handleAppealResolved(payload: {
   questionId: string;
   session: QuizSession;
   accepted: boolean;
+  updatedWord?: VocabularyEntry;
+  updatedListening?: ListeningEntry;
+  familiarityChange?: FamiliarityChange;
   vocabulary?: VocabularyEntry[];
   listening?: ListeningEntry[];
 }) {
   quizStore.mergeSessionUpdate(payload.session);
   if (payload.vocabulary) {
     vocabularyStore.setItems(payload.vocabulary);
+  } else if (payload.updatedWord) {
+    vocabularyStore.replaceWord(payload.updatedWord);
   }
   if (payload.listening) {
     listeningStore.applyEntries(payload.listening);
+  } else if (payload.updatedListening) {
+    const updatedEntry = payload.updatedListening;
+    listeningStore.replaceEntry(updatedEntry);
+    listeningEntries.value = listeningEntries.value.some((item) => item.id === updatedEntry.id)
+      ? listeningEntries.value.map((item) => (item.id === updatedEntry.id ? updatedEntry : item))
+      : [...listeningEntries.value, updatedEntry];
   }
   if (payload.accepted && frozenQuestion.value?.id === payload.questionId) {
+    if (payload.familiarityChange) {
+      currentFamiliarityChange.value = {
+        ...payload.familiarityChange,
+        key: `appeal:${payload.questionId}:${Date.now()}`,
+      };
+    }
     feedbackIsCorrect.value = true;
     feedback.value = quizStore.session?.completed
       ? 'Press Enter again to finish.'

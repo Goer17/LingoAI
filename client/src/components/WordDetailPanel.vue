@@ -5,7 +5,9 @@
         <div>
           <p class="eyebrow">Details</p>
           <h2>{{ word.text }}</h2>
-          <p class="subtle-copy">{{ word.type }} · familiarity {{ word.familiarity }}{{ word.known ? ' · known' : '' }} · {{ word.pronunciation }}</p>
+          <p class="subtle-copy">
+            {{ word.type }} · <FamiliarityBadge :familiarity="word.familiarity" :known="word.known" :change="familiarityChange" /> · {{ word.pronunciation }}
+          </p>
         </div>
         <div class="result-actions">
           <button
@@ -134,7 +136,8 @@ import { nextTick, ref, watch } from 'vue';
 import { Check, Image, Loader2, RefreshCw, Volume2 } from 'lucide-vue-next';
 import { useExampleImagesStore } from '@/stores/exampleImages';
 import { renderMarkdown } from '@/utils/markdown';
-import type { VocabularyEntry } from '@/types/models';
+import FamiliarityBadge from '@/components/FamiliarityBadge.vue';
+import type { FamiliarityChange, VocabularyEntry } from '@/types/models';
 
 const images = useExampleImagesStore();
 
@@ -148,6 +151,7 @@ const props = defineProps<{
   hideNote?: boolean;
   hideChat?: boolean;
   hideDelete?: boolean;
+  familiarityChange?: FamiliarityChange | null;
 }>();
 
 const emit = defineEmits<{

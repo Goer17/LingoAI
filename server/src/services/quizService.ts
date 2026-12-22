@@ -114,6 +114,16 @@ export function recordAnswer(
   });
 }
 
+/** Record the familiarity delta already applied for one answer. */
+export function setAnswerFamiliarityDelta(session: QuizSession, questionId: string, familiarityDelta: number) {
+  return saveQuizSession({
+    ...session,
+    answers: session.answers.map((item) => (
+      item.questionId === questionId ? { ...item, familiarityDelta } : item
+    )),
+  });
+}
+
 /** Flip a submitted answer to correct after a successful appeal. */
 export function markAnswerCorrect(session: QuizSession, questionId: string) {
   return saveQuizSession({

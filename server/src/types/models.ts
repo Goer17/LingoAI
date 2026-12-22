@@ -98,6 +98,15 @@ export interface QuizBlank {
   answer: string;
 }
 
+export interface FamiliarityChange {
+  kind: 'word' | 'listening';
+  id: string;
+  before: number;
+  after: number;
+  delta: number;
+  becameKnown: boolean;
+}
+
 /** A question before it is stored in a session (no id yet). */
 export type QuizDraftQuestion = Omit<QuizQuestion, 'id' | 'mistakeId'>;
 
@@ -113,6 +122,8 @@ export interface QuizSession {
     isCorrect: boolean;
     /** Inline listening questions: per-blank learner inputs in blank order. */
     blankAnswers?: string[];
+    /** Familiarity delta already applied for this answer (per-question updates). */
+    familiarityDelta?: number;
     /** Translation questions: the model's verdict text. */
     reason?: string;
     corrected?: string;

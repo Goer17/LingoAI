@@ -54,7 +54,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Scale } from 'lucide-vue-next';
 import { api } from '@/services/api';
 import { renderMarkdown } from '@/utils/markdown';
-import type { ListeningEntry, QuizSession, VocabularyEntry } from '@/types/models';
+import type { FamiliarityChange, ListeningEntry, QuizSession, VocabularyEntry } from '@/types/models';
 
 interface ChatMsg {
   role: 'user' | 'assistant';
@@ -73,6 +73,9 @@ const emit = defineEmits<{
     questionId: string;
     session: QuizSession;
     accepted: boolean;
+    updatedWord?: VocabularyEntry;
+    updatedListening?: ListeningEntry;
+    familiarityChange?: FamiliarityChange;
     vocabulary?: VocabularyEntry[];
     listening?: ListeningEntry[];
   }];
@@ -234,6 +237,9 @@ async function handleAppeal() {
       questionId: targetQuestionId,
       session: result.session,
       accepted: result.accepted,
+      updatedWord: result.updatedWord,
+      updatedListening: result.updatedListening,
+      familiarityChange: result.familiarityChange,
       vocabulary: result.vocabulary,
       listening: result.listening,
     });

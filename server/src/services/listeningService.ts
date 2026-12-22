@@ -5,7 +5,7 @@ import {
   LISTENING_MIN_BLANK_RATIO,
   shiftFamiliarity,
 } from '../config/familiarity.js';
-import type { ChatMessage, ListeningEntry, ListeningGroup, QuizDraftQuestion } from '../types/models.js';
+import type { ChatMessage, FamiliarityChange, ListeningEntry, ListeningGroup, QuizDraftQuestion } from '../types/models.js';
 import { AppError } from '../utils/http.js';
 import { createId } from '../utils/id.js';
 import { collapseSpaces, normalizeKey, nowIso } from '../utils/text.js';
@@ -188,9 +188,52 @@ export function updateListeningSentenceText(id: string, sentence: string) {
   return updated;
 }
 
+/** Shift one listening sentence's familiarity by `delta` and return entry + change summary. */
+export function adjustListeningFamiliarity(
+  sentence: string,
+  delta: number,
+): { entry: ListeningEntry; change: FamiliarityChange } | null {
+  const entry = listeningRepository.getBySentence(collapseSpaces(sentence));
+  if (!entry) {
+    return null;
+  }
+  if (entry.known || delta === 0) {
+    return {
+      entry,
+      change: {
+        kind: 'listening',
+        id: entry.id,
+        before: entry.familiarity,
+        after: entry.familiarity,
+        delta: 0,
+        becameKnown: false,
+      },
+    };
+  }
+
+  const next = shiftFamiliarity(entry, delta, LISTENING_MAX_FAMILIARITY);
+  listeningRepository.save(next);
+  return {
+    entry: next,
+    change: {
+      kind: 'listening',
+      id: entry.id,
+      before: entry.familiarity,
+      after: next.familiarity,
+      delta,
+      becameKnown: Boolean(!entry.known && next.known),
+    },
+  };
+}
+
+/** Apply one listening quiz answer: +1 for correct, unchanged for wrong. */
+export function applyListeningResult(sentence: string, isCorrect: boolean) {
+  return adjustListeningFamiliarity(sentence, isCorrect ? 1 : 0);
+}
+
 /**
- * Apply quiz results by sentence: +1 for correct answers, unchanged for wrong
- * answers.
+ * Batch fallback for legacy quiz answers that were submitted before per-question
+ * familiarity updates existed.
  */
 export function applyListeningResults(results: Array<{ sentence: string; isCorrect: boolean }>) {
   const solved = new Set(

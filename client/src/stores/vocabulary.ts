@@ -127,6 +127,7 @@ export const useVocabularyStore = defineStore('vocabulary', () => {
     loading,
     searching,
     savingWord,
+    replaceWord,
     setItems,
     fetchVocabulary,
     selectWord,

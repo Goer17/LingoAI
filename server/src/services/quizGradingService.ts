@@ -1,23 +1,32 @@
 import { createQuizAppealPrompt } from '../prompts/quizAppealPrompt.js';
 import { createQuizQuestionChatPrompt } from '../prompts/quizQuestionChatPrompt.js';
 import { createTranslationJudgePrompt } from '../prompts/expressionJudgePrompt.js';
-import type { QuizSession } from '../types/models.js';
+import type { FamiliarityChange, ListeningEntry, QuizSession, VocabularyEntry } from '../types/models.js';
 import { AppError, found } from '../utils/http.js';
 import { judgeQuizAppeal, judgeTranslation, streamChat } from './ai/llm.js';
 import { applyExpressionAnswer, completeExpressionSession } from './expressionPracticeService.js';
 import { getImageDataUrl, getOrCreateSentenceImage } from './imageService.js';
-import { applyListeningResults } from './listeningService.js';
+import {
+  adjustListeningFamiliarity,
+  applyListeningResult,
+  applyListeningResults,
+} from './listeningService.js';
 import { clearSolvedMistakes, forgetMistakeFor, recordMistakes } from './mistakeService.js';
 import {
   acceptAnswerVariant,
   getQuizSession,
   markAnswerCorrect,
   recordAnswer,
+  setAnswerFamiliarityDelta,
   updateQuizQuestion,
   type AnswerVerdict,
 } from './quizService.js';
 import { removeLearningTaskBySessionId } from './taskService.js';
-import { applyWordResults } from './vocabularyService.js';
+import {
+  adjustWordFamiliarity,
+  applyWordResult,
+  applyWordResults,
+} from './vocabularyService.js';
 
 function loadQuestion(sessionId: string, questionId: string) {
   const session = found(getQuizSession(sessionId), 'Quiz session not found.');
@@ -41,16 +50,21 @@ function completeSession(session: QuizSession) {
   recordMistakes(session);
   clearSolvedMistakes(session);
 
-  const results = session.answers.flatMap((answer) => {
+  // Familiarity updates per-question when each answer is submitted; only apply
+  // legacy answers that lack `familiarityDelta` (from sessions started earlier).
+  const unapplied = session.answers.flatMap((answer) => {
+    if (answer.familiarityDelta !== undefined) {
+      return [];
+    }
     const question = session.questions.find((item) => item.id === answer.questionId);
     return question ? [{ question, isCorrect: answer.isCorrect }] : [];
   });
 
   switch (session.sourceType) {
     case 'vocabulary_task':
-      return { vocabulary: applyWordResults(results.map(({ question, isCorrect }) => ({ word: question.word, isCorrect }))) };
+      return { vocabulary: applyWordResults(unapplied.map(({ question, isCorrect }) => ({ word: question.word, isCorrect }))) };
     case 'listening_task':
-      return { listening: applyListeningResults(results.map(({ question, isCorrect }) => ({ sentence: question.sentence, isCorrect }))) };
+      return { listening: applyListeningResults(unapplied.map(({ question, isCorrect }) => ({ sentence: question.sentence, isCorrect }))) };
     case 'expression_task':
       completeExpressionSession(session);
       return {};
@@ -86,15 +100,43 @@ export async function answerQuestion(
   const { session, question } = loadQuestion(sessionId, questionId);
   const alreadyAnswered = session.answers.some((item) => item.questionId === question.id);
   const wasCompleted = session.completed;
-  const updated = recordAnswer(session, question, response, verdict, blankAnswers);
-  if (!alreadyAnswered && session.sourceType === 'expression_task') {
+  let updated = recordAnswer(session, question, response, verdict, blankAnswers);
+
+  let updatedWord: VocabularyEntry | undefined;
+  let updatedListening: ListeningEntry | undefined;
+  let familiarityChange: FamiliarityChange | undefined;
+
+  if (!alreadyAnswered) {
     const recorded = updated.answers.find((item) => item.questionId === question.id);
     if (recorded) {
-      applyExpressionAnswer(updated, question, recorded.isCorrect);
+      if (session.sourceType === 'expression_task') {
+        applyExpressionAnswer(updated, question, recorded.isCorrect);
+      } else if (session.sourceType === 'vocabulary_task') {
+        const applied = applyWordResult(question.word, recorded.isCorrect);
+        if (applied) {
+          updatedWord = applied.entry;
+          familiarityChange = applied.change;
+          updated = setAnswerFamiliarityDelta(updated, question.id, applied.change.delta);
+        }
+      } else if (session.sourceType === 'listening_task') {
+        const applied = applyListeningResult(question.sentence, recorded.isCorrect);
+        if (applied) {
+          updatedListening = applied.entry;
+          familiarityChange = applied.change;
+          updated = setAnswerFamiliarityDelta(updated, question.id, applied.change.delta);
+        }
+      }
     }
   }
+
   const notebook = updated.completed && !wasCompleted ? completeSession(updated) : {};
-  return { session: updated, ...notebook };
+  return {
+    session: updated,
+    ...(updatedWord ? { updatedWord } : {}),
+    ...(updatedListening ? { updatedListening } : {}),
+    ...(familiarityChange ? { familiarityChange } : {}),
+    ...notebook,
+  };
 }
 
 /**
@@ -124,26 +166,46 @@ export async function appealAnswer(sessionId: string, questionId: string) {
   const wasIncorrect = !answer.isCorrect;
 
   let updated = session;
-  let notebook: { vocabulary?: ReturnType<typeof applyWordResults>; listening?: ReturnType<typeof applyListeningResults> } = {};
+  let updatedWord: VocabularyEntry | undefined;
+  let updatedListening: ListeningEntry | undefined;
+  let familiarityChange: FamiliarityChange | undefined;
+
   if (verdict.acceptable) {
     updated = acceptAnswerVariant(session, question, answer.response);
     if (wasIncorrect) {
       updated = markAnswerCorrect(updated, question.id);
+      const previousDelta = answer.familiarityDelta ?? 0;
+      const correctionDelta = 1 - previousDelta;
+      if (updated.sourceType === 'vocabulary_task') {
+        const applied = adjustWordFamiliarity(question.word, correctionDelta);
+        if (applied) {
+          updatedWord = applied.entry;
+          familiarityChange = applied.change;
+          updated = setAnswerFamiliarityDelta(updated, question.id, 1);
+        }
+      } else if (updated.sourceType === 'listening_task') {
+        const applied = adjustListeningFamiliarity(question.sentence, correctionDelta);
+        if (applied) {
+          updatedListening = applied.entry;
+          familiarityChange = applied.change;
+          updated = setAnswerFamiliarityDelta(updated, question.id, 1);
+        }
+      }
     }
     if (updated.completed) {
       forgetMistakeFor(question);
       clearSolvedMistakes(updated);
-      if (wasIncorrect) {
-        if (updated.sourceType === 'vocabulary_task') {
-          notebook = { vocabulary: applyWordResults([{ word: question.word, isCorrect: true }]) };
-        } else if (updated.sourceType === 'listening_task') {
-          notebook = { listening: applyListeningResults([{ sentence: question.sentence, isCorrect: true }]) };
-        }
-      }
     }
   }
 
-  return { accepted: verdict.acceptable, reason: verdict.reason, session: updated, ...notebook };
+  return {
+    accepted: verdict.acceptable,
+    reason: verdict.reason,
+    session: updated,
+    ...(updatedWord ? { updatedWord } : {}),
+    ...(updatedListening ? { updatedListening } : {}),
+    ...(familiarityChange ? { familiarityChange } : {}),
+  };
 }
 
 /** Generate a new illustration for one fill-in-the-blank question. */

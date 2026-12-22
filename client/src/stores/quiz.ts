@@ -48,6 +48,20 @@ export const useQuizStore = defineStore('quiz', () => {
     };
   }
 
+  /** Patch one question's imageUrl without touching other questions or answers. */
+  function patchQuestionImage(sessionId: string, questionId: string, imageUrl: string) {
+    const current = session.value;
+    if (!current || current.id !== sessionId) {
+      return;
+    }
+    session.value = {
+      ...current,
+      questions: current.questions.map((item) => (
+        item.id === questionId ? { ...item, imageUrl } : item
+      )),
+    };
+  }
+
   async function submitAnswer(questionId: string, response: string, blankAnswers?: string[]) {
     if (!session.value) {
       throw new Error('No quiz session loaded.');
@@ -57,9 +71,13 @@ export const useQuizStore = defineStore('quiz', () => {
     session.value = data.session;
     if (data.vocabulary) {
       useVocabularyStore().setItems(data.vocabulary);
+    } else if (data.updatedWord) {
+      useVocabularyStore().replaceWord(data.updatedWord);
     }
     if (data.listening) {
       useListeningStore().applyEntries(data.listening);
+    } else if (data.updatedListening) {
+      useListeningStore().replaceEntry(data.updatedListening);
     }
     return data;
   }
@@ -70,6 +88,7 @@ export const useQuizStore = defineStore('quiz', () => {
     clear,
     setSession,
     mergeSessionUpdate,
+    patchQuestionImage,
     submitAnswer,
   };
 });

@@ -4135,3 +4135,114 @@ select:focus {
 .reading-seg[data-mark]:active {
   cursor: grabbing;
 }
+
+/* Familiarity change animation ------------------------------------------ */
+
+.fam-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.15rem;
+}
+
+.fam-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.fam-value {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+.fam-value-tick {
+  animation: fam-value-tick 280ms ease-out;
+}
+
+.fam-known {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.02rem 0.38rem;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--success);
+  background: rgba(31, 111, 67, 0.1);
+  border: 1px solid rgba(31, 111, 67, 0.25);
+}
+
+.fam-known-pop {
+  animation: fam-known-pop 340ms ease-out;
+}
+
+.fam-delta {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  animation: fam-delta-float 1.25s ease-out forwards;
+}
+
+.fam-delta-up {
+  color: rgba(31, 111, 67, 0.72);
+}
+
+.fam-delta-down {
+  color: rgba(139, 45, 45, 0.72);
+}
+
+@keyframes fam-delta-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+  18% {
+    opacity: 0.85;
+    transform: translate(-50%, -2px);
+  }
+  65% {
+    opacity: 0.65;
+    transform: translate(-50%, -8px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -14px);
+  }
+}
+
+@keyframes fam-value-tick {
+  0% {
+    opacity: 0.35;
+    transform: translateY(3px) scale(0.95);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fam-known-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

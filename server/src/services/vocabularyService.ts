@@ -1,9 +1,13 @@
 import { vocabularyRepository } from '../db/repositories.js';
-import { shiftFamiliarity, VOCABULARY_MAX_FAMILIARITY } from '../config/familiarity.js';
+import {
+  shiftFamiliarity,
+  VOCABULARY_DECAY_THRESHOLD,
+  VOCABULARY_MAX_FAMILIARITY,
+} from '../config/familiarity.js';
 import { createId } from '../utils/id.js';
 import { nowIso } from '../utils/text.js';
 import { pickByFamiliarity } from '../utils/quizSelection.js';
-import type { ChatMessage, SearchResult, VocabularyEntry } from '../types/models.js';
+import type { ChatMessage, FamiliarityChange, SearchResult, VocabularyEntry } from '../types/models.js';
 import { deleteAudioFile } from './audioService.js';
 import { resolvePronunciation } from './dictionaryService.js';
 
@@ -90,20 +94,83 @@ export function removeWord(id: string) {
   return true;
 }
 
+function wordDelta(entry: VocabularyEntry, isCorrect: boolean) {
+  if (entry.known) {
+    return 0;
+  }
+  if (isCorrect) {
+    return 1;
+  }
+  return entry.familiarity >= VOCABULARY_DECAY_THRESHOLD ? -1 : 0;
+}
+
+/** Shift one word's familiarity by `delta` and return the updated entry + change summary. */
+export function adjustWordFamiliarity(
+  word: string,
+  delta: number,
+): { entry: VocabularyEntry; change: FamiliarityChange } | null {
+  const entry = findWordByText(word);
+  if (!entry) {
+    return null;
+  }
+  if (entry.known || delta === 0) {
+    return {
+      entry,
+      change: {
+        kind: 'word',
+        id: entry.id,
+        before: entry.familiarity,
+        after: entry.familiarity,
+        delta: 0,
+        becameKnown: false,
+      },
+    };
+  }
+
+  const next = shiftFamiliarity(entry, delta, VOCABULARY_MAX_FAMILIARITY);
+  vocabularyRepository.save(next);
+  return {
+    entry: next,
+    change: {
+      kind: 'word',
+      id: entry.id,
+      before: entry.familiarity,
+      after: next.familiarity,
+      delta,
+      becameKnown: Boolean(!entry.known && next.known),
+    },
+  };
+}
+
 /**
- * Apply quiz results by word text: +1 for correct answers, unchanged for wrong
- * answers.
+ * Apply one vocabulary quiz answer: +1 for correct; for wrong answers, -1 when
+ * familiarity >= 12, otherwise unchanged.
+ */
+export function applyWordResult(word: string, isCorrect: boolean) {
+  const entry = findWordByText(word);
+  if (!entry) {
+    return null;
+  }
+  return adjustWordFamiliarity(word, wordDelta(entry, isCorrect));
+}
+
+/**
+ * Batch fallback for legacy quiz answers that were submitted before per-question
+ * familiarity updates existed.
  */
 export function applyWordResults(results: Array<{ word: string; isCorrect: boolean }>) {
-  const solved = new Set(
-    results.filter((item) => item.isCorrect).map((item) => item.word.trim().toLowerCase()),
-  );
+  const byText = new Map(results.map((item) => [item.word.trim().toLowerCase(), item.isCorrect]));
 
   for (const entry of vocabularyRepository.list()) {
-    if (entry.known || !solved.has(entry.text.trim().toLowerCase())) {
+    const isCorrect = byText.get(entry.text.trim().toLowerCase());
+    if (entry.known || isCorrect === undefined) {
       continue;
     }
-    vocabularyRepository.save(shiftFamiliarity(entry, 1, VOCABULARY_MAX_FAMILIARITY));
+    const delta = wordDelta(entry, isCorrect);
+    if (delta === 0) {
+      continue;
+    }
+    vocabularyRepository.save(shiftFamiliarity(entry, delta, VOCABULARY_MAX_FAMILIARITY));
   }
 
   return vocabularyRepository.list();

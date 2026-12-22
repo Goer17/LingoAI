@@ -1,6 +1,7 @@
 import { http, unwrap } from './http';
 import { postStream, postTextStream } from './sse';
 import type {
+  FamiliarityChange,
   LearningTask,
   ListeningEntry,
   ListeningGroup,
@@ -109,6 +110,9 @@ export const api = {
       accepted: boolean;
       reason: string;
       session: QuizSession;
+      updatedWord?: VocabularyEntry;
+      updatedListening?: ListeningEntry;
+      familiarityChange?: FamiliarityChange;
       vocabulary?: VocabularyEntry[];
       listening?: ListeningEntry[];
     }>(`/quiz/${id(sessionId)}/appeal`, { questionId })
