@@ -64,7 +64,7 @@
         <div class="card list-card">
           <div class="inline-heading">
             <h3>Sentence Bank</h3>
-            <span class="muted-text">{{ store.items.length }} items</span>
+            <span class="muted-text">{{ activeItems.length }} items</span>
           </div>
 
           <p v-if="store.items.length === 0" class="empty-copy">
@@ -73,7 +73,7 @@
 
           <div v-else class="list-scroller">
             <button
-              v-for="item in store.items"
+              v-for="item in activeItems"
               :key="item.id"
               class="word-row"
               :class="{ active: store.selectedId === item.id }"
@@ -83,10 +83,46 @@
               <div class="task-main sentence-item-main">
                 <p class="sentence-item-text">{{ item.sentence }}</p>
                 <p class="muted-text sentence-item-familiarity">
-                  {{ item.known ? 'Known' : `Familiarity: ${item.familiarity}` }}
+                  Familiarity: {{ item.familiarity }}
                 </p>
               </div>
             </button>
+
+            <p v-if="activeItems.length === 0" class="empty-copy">
+              All sentences in this group are marked known.
+            </p>
+
+            <div v-if="knownItems.length > 0" class="known-collapse">
+              <button
+                type="button"
+                class="known-collapse-toggle"
+                :aria-expanded="showKnown"
+                @click="showKnown = !showKnown"
+              >
+                <span class="known-collapse-label">
+                  <ChevronDown v-if="showKnown" :size="15" />
+                  <ChevronRight v-else :size="15" />
+                  <span>Known</span>
+                </span>
+                <span class="known-collapse-count">{{ knownItems.length }}</span>
+              </button>
+
+              <div v-if="showKnown" class="known-collapse-list">
+                <button
+                  v-for="item in knownItems"
+                  :key="item.id"
+                  class="word-row is-known"
+                  :class="{ active: store.selectedId === item.id }"
+                  type="button"
+                  @click="store.select(item.id)"
+                >
+                  <div class="task-main sentence-item-main">
+                    <p class="sentence-item-text">{{ item.sentence }}</p>
+                    <p class="muted-text sentence-item-familiarity">Known</p>
+                  </div>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
         <SentenceDetailPanel
@@ -119,7 +155,7 @@
           {{ taskLoading ? 'Preparing...' : 'Practice (All)' }}
         </button>
         <button
-          v-if="store.items.length > 0"
+          v-if="activeItems.length > 0"
           class="button button-secondary"
           type="button"
           :disabled="taskLoading"
@@ -133,8 +169,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import SentenceDetailPanel from '@/components/SentenceDetailPanel.vue';
 import { useListeningStore } from '@/stores/listening';
 import { useTasksStore } from '@/stores/tasks';
@@ -152,6 +189,17 @@ const chatLoading = ref(false);
 const creatingGroup = ref(false);
 const deleteGroupConfirm = ref(false);
 const newGroupName = ref('');
+
+const showKnown = ref(false);
+const activeItems = computed(() => store.items.filter((item) => !item.known));
+const knownItems = computed(() => store.items.filter((item) => Boolean(item.known)));
+
+watch(
+  () => store.selectedGroupId,
+  () => {
+    showKnown.value = false;
+  },
+);
 
 const activeGroupId = computed({
   get: () => store.selectedGroupId,

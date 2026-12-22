@@ -4265,3 +4265,68 @@ select:focus {
     transform: scale(1);
   }
 }
+
+/* Collapsible Known section at the bottom of word / sentence lists ------ */
+
+.known-collapse {
+  margin-top: 0.35rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--line);
+}
+
+.known-collapse-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.55rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.known-collapse-toggle:hover {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
+.known-collapse-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.known-collapse-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.7rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: var(--accent-soft);
+  color: var(--muted);
+}
+
+.known-collapse-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+}
+
+.word-row.is-known {
+  opacity: 0.76;
+}
+
+.word-row.is-known.active,
+.word-row.is-known:hover {
+  opacity: 1;
+}
