@@ -115,7 +115,7 @@ async function runPracticeTask(taskId: string, topicIds: string[], source: Expre
  * daily pick (weakest grammar + weakest topic note).
  */
 export function startExpressionTask(options: { topicId?: string; meta?: TaskMeta } = {}) {
-  let topicIds: string[];
+  let topics: WritingTopic[];
   if (options.topicId) {
     const topic = getWritingTopicById(options.topicId);
     if (!topic) {
@@ -124,16 +124,19 @@ export function startExpressionTask(options: { topicId?: string; meta?: TaskMeta
     if (!topic.note.trim()) {
       throw new AppError('This note is empty. Write something first.');
     }
-    topicIds = [topic.id];
+    topics = [topic];
   } else {
-    topicIds = pickDailyPracticeTopics().map((topic) => topic.id);
-    if (topicIds.length === 0) {
+    topics = pickDailyPracticeTopics();
+    if (topics.length === 0) {
       throw new AppError('Every note is already marked familiar.');
     }
   }
 
-  const task = createLearningTask('expression', options.meta);
-  void runPracticeTask(task.id, topicIds, options.topicId ? 'manual' : 'daily');
+  const task = createLearningTask('expression', {
+    ...options.meta,
+    tags: topics.map((topic) => topic.title),
+  });
+  void runPracticeTask(task.id, topics.map((topic) => topic.id), options.topicId ? 'manual' : 'daily');
   return task;
 }
 

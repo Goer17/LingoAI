@@ -39,13 +39,27 @@
               &times;
             </button>
             <div class="task-main">
-              <div class="inline-heading">
-                <strong>{{ formatTaskType(task.type) }}</strong>
+              <div class="inline-heading task-heading">
+                <div class="task-title-group">
+                  <strong>{{ formatTaskType(task.type) }}</strong>
+                  <span
+                    v-if="task.dailyDate"
+                    class="task-daily-badge"
+                    :title="`Daily quiz (${task.dailyDate})`"
+                  >
+                    Daily
+                  </span>
+                </div>
                 <span class="task-status" :class="`status-${task.status}`">{{ task.status.toUpperCase() }}</span>
               </div>
+              <TaskTagsRow
+                v-if="taskTags(task).length > 0"
+                :tags="taskTags(task)"
+                :max-tags="task.type === 'vocabulary' ? 4 : undefined"
+                :has-more="taskHasMoreTags(task)"
+              />
               <p class="muted-text">Generated: {{ formatDate(task.createdAt) }}</p>
               <p class="muted-text">Questions: {{ task.questionCount || '-' }}</p>
-              <p v-if="task.groupName" class="muted-text">Topic: {{ task.groupName }}</p>
               <div v-if="task.status === 'pending'" class="task-progress">
                 <div class="task-progress-track" :class="{ 'is-indeterminate': progressPercent(task) === null }">
                   <span class="task-progress-fill" :style="progressWidthStyle(task)"></span>
@@ -124,6 +138,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import TaskTagsRow from '@/components/TaskTagsRow.vue';
 import { useTasksStore } from '@/stores/tasks';
 import type { LearningTask } from '@/types/models';
 
@@ -161,6 +176,25 @@ function formatTaskType(type: string) {
     .split('_')
     .map((item) => item.charAt(0).toUpperCase() + item.slice(1))
     .join(' ');
+}
+
+function taskTags(task: LearningTask): string[] {
+  if (task.tags && task.tags.length > 0) {
+    return task.tags;
+  }
+  if (task.groupName) {
+    return task.groupName.split(' + ').map((item) => item.trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function taskHasMoreTags(task: LearningTask): boolean {
+  if (task.type !== 'vocabulary') {
+    return false;
+  }
+  const tags = taskTags(task);
+  const shownCap = Math.min(4, tags.length);
+  return tags.length > 4 || task.questionCount > shownCap;
 }
 
 function truncateText(value: string, maxLength: number) {

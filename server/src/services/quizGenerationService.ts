@@ -8,7 +8,7 @@ import { generateExampleFillBlank, generateQuiz, generateQuizStreamed } from './
 import { getSpeechUrl } from './audioService.js';
 import { ensureFillBlankMaskedSentence, ensureListeningMaskedSentence } from './fillBlankService.js';
 import { formatMeaningText, getOrCreateSentenceImage } from './imageService.js';
-import { createListeningQuizDraft, pickListeningEntries } from './listeningService.js';
+import { createListeningQuizDraft, listListeningGroups, pickListeningEntries } from './listeningService.js';
 import { createQuizSession, getQuizSession, saveQuizSession } from './quizService.js';
 import { getSettings } from './settingsService.js';
 import {
@@ -17,6 +17,7 @@ import {
   markLearningTaskFailed,
   markLearningTaskPending,
   markLearningTaskReady,
+  setLearningTaskTags,
   setTaskProgress,
   type TaskMeta,
   type TaskProgress,
@@ -127,8 +128,7 @@ async function rebuildFromExamples(drafts: QuizDraftQuestion[], chunk: Vocabular
   return rebuilt;
 }
 
-async function generateVocabularyQuestions(limit: number, report: Report): Promise<GeneratedSession> {
-  const entries = pickQuizWords(limit);
+async function generateVocabularyQuestions(entries: VocabularyEntry[], report: Report): Promise<GeneratedSession> {
   if (entries.length === 0) {
     throw new AppError('No vocabulary available for learning.');
   }
@@ -254,13 +254,17 @@ function clampCount(value: number | undefined, fallback: number) {
 
 /** Create a vocabulary quiz task and generate it in the background. */
 export function startVocabularyTask(options: { questionCount?: number; meta?: TaskMeta } = {}) {
-  if (pickQuizWords(1).length === 0) {
+  const limit = clampCount(options.questionCount, getSettings().quizMaxQuestions.vocabulary);
+  const entries = pickQuizWords(limit);
+  if (entries.length === 0) {
     throw new AppError('No vocabulary available for learning.');
   }
 
-  const limit = clampCount(options.questionCount, getSettings().quizMaxQuestions.vocabulary);
-  const task = createLearningTask('vocabulary', options.meta);
-  void runTask(task.id, 'vocabulary_task', (report) => generateVocabularyQuestions(limit, report));
+  const task = createLearningTask('vocabulary', {
+    ...options.meta,
+    tags: entries.slice(0, 5).map((entry) => entry.text),
+  });
+  void runTask(task.id, 'vocabulary_task', (report) => generateVocabularyQuestions(entries, report));
   return task;
 }
 
@@ -275,8 +279,10 @@ export function startListeningTask(options: {
     ? options.groups
     : (options.group ? [options.group] : []);
   const groupIds = groups.length > 0 ? groups.map((item) => item.id) : undefined;
+  const limit = clampCount(options.questionCount, getSettings().quizMaxQuestions.listening);
 
-  if (pickEntriesForGroups(groupIds, 1).length === 0) {
+  const previewEntries = pickEntriesForGroups(groupIds, groupIds ? 1 : limit);
+  if (previewEntries.length === 0) {
     throw new AppError(groups.length === 1
       ? 'No listening sentences available in this topic for learning.'
       : (groups.length > 1
@@ -284,12 +290,20 @@ export function startListeningTask(options: {
         : 'No listening sentences available for learning.'));
   }
 
-  const limit = clampCount(options.questionCount, getSettings().quizMaxQuestions.listening);
   const groupMeta: Partial<TaskMeta> = groups.length === 1
-    ? { groupId: groups[0].id, groupName: groups[0].name }
+    ? { groupId: groups[0].id, groupName: groups[0].name, tags: [groups[0].name] }
     : groups.length > 1
-      ? { groupIds, groupName: groups.map((item) => item.name).join(' + ') }
-      : {};
+      ? {
+          groupIds,
+          groupName: groups.map((item) => item.name).join(' + '),
+          tags: groups.map((item) => item.name),
+        }
+      : (() => {
+          const names = new Map(listListeningGroups().map((item) => [item.id, item.name]));
+          const tags = [...new Set(previewEntries.map((entry) => names.get(entry.groupId)).filter((n): n is string => Boolean(n)))];
+          return tags.length > 0 ? { tags } : {};
+        })();
+
   const task = createLearningTask('listening', {
     ...options.meta,
     ...groupMeta,
@@ -358,7 +372,9 @@ export function retryLearningTask(taskId: string) {
     void backfillSession(task.id, task.quizSessionId);
   } else if (task.type === 'vocabulary') {
     const limit = getSettings().quizMaxQuestions.vocabulary;
-    void runTask(task.id, 'vocabulary_task', (report) => generateVocabularyQuestions(limit, report));
+    const entries = pickQuizWords(limit);
+    setLearningTaskTags(task.id, entries.slice(0, 5).map((entry) => entry.text));
+    void runTask(task.id, 'vocabulary_task', (report) => generateVocabularyQuestions(entries, report));
   } else {
     const limit = getSettings().quizMaxQuestions.listening;
     const groupIds = task.groupIds?.length ? task.groupIds : (task.groupId ? [task.groupId] : undefined);

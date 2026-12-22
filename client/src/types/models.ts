@@ -146,6 +146,8 @@ export interface LearningTask {
   groupId?: string;
   groupIds?: string[];
   groupName?: string;
+  /** Preview chips shown on the Tasks card (topic names, note titles, or first words). */
+  tags?: string[];
   /** Set on tasks created by the daily auto-quiz scheduler (YYYY-MM-DD). */
   dailyDate?: string;
 }
