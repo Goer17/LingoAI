@@ -24,7 +24,7 @@
             </div>
           </form>
           <p class="subtle-copy">
-            <FamiliarityBadge :familiarity="sentence.familiarity" :known="sentence.known" :change="familiarityChange" />
+            <FamiliarityBadge :familiarity="sentence.familiarity" :max="12" :known="sentence.known" :change="familiarityChange" />
           </p>
         </div>
         <div class="result-actions">

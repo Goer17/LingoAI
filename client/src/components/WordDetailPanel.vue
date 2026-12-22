@@ -6,7 +6,7 @@
           <p class="eyebrow">Details</p>
           <h2>{{ word.text }}</h2>
           <p class="subtle-copy">
-            {{ word.type }} · <FamiliarityBadge :familiarity="word.familiarity" :known="word.known" :change="familiarityChange" /> · {{ word.pronunciation }}
+            {{ word.type }} · <FamiliarityBadge :familiarity="word.familiarity" :max="16" :known="word.known" :change="familiarityChange" /> · {{ word.pronunciation }}
           </p>
         </div>
         <div class="result-actions">

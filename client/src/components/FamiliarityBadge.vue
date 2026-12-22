@@ -1,32 +1,33 @@
 <template>
   <span class="fam-badge" :title="badgeTitle">
-    <span>familiarity</span>
-    <span class="fam-slot">
-      <span
-        v-if="floatingDelta"
-        :key="deltaKey"
-        class="fam-delta"
-        :class="floatingDelta > 0 ? 'fam-delta-up' : 'fam-delta-down'"
-      >
-        {{ floatingDelta > 0 ? `+${floatingDelta}` : floatingDelta }}
-      </span>
-      <span
-        v-if="displayedKnown"
-        :key="`known-${valueTick}`"
-        class="fam-known"
-        :class="{ 'fam-known-pop': ticking }"
-      >
-        known
-      </span>
-      <span
-        v-else
-        :key="`num-${valueTick}`"
-        class="fam-value"
-        :class="{ 'fam-value-tick': ticking }"
-      >
-        {{ displayedValue }}
-      </span>
+    <span
+      v-if="displayedKnown"
+      :key="`known-${valueTick}`"
+      class="fam-known"
+      :class="{ 'fam-known-pop': ticking }"
+    >
+      known
     </span>
+    <template v-else>
+      <span class="fam-slot">
+        <span
+          v-if="floatingDelta"
+          :key="deltaKey"
+          class="fam-delta"
+          :class="floatingDelta > 0 ? 'fam-delta-up' : 'fam-delta-down'"
+        >
+          {{ floatingDelta > 0 ? `+${floatingDelta}` : floatingDelta }}
+        </span>
+        <span
+          :key="`num-${valueTick}`"
+          class="fam-value"
+          :class="{ 'fam-value-tick': ticking }"
+        >
+          {{ displayedValue }}
+        </span>
+      </span>
+      <span class="fam-max"> / {{ max }}</span>
+    </template>
   </span>
 </template>
 
@@ -36,6 +37,7 @@ import type { FamiliarityChange } from '@/types/models';
 
 const props = defineProps<{
   familiarity: number;
+  max: number;
   known?: boolean;
   change?: FamiliarityChange | null;
 }>();
@@ -62,7 +64,9 @@ function clearTimers() {
 }
 
 const badgeTitle = computed(() => (
-  props.known ? `familiarity ${props.familiarity} · known` : `familiarity ${props.familiarity}`
+  props.known
+    ? `Familiarity ${props.familiarity} / ${props.max} · known`
+    : `Familiarity ${props.familiarity} / ${props.max}`
 ));
 
 function syncStatic() {
@@ -112,7 +116,6 @@ watch(
 watch(
   () => [props.familiarity, props.known] as const,
   () => {
-    // Only sync directly when no change animation is currently in flight.
     if (!swapTimer && !clearTimer) {
       displayedValue.value = props.familiarity;
       displayedKnown.value = Boolean(props.known);

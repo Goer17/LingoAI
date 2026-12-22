@@ -4141,7 +4141,11 @@ select:focus {
 .fam-badge {
   display: inline-flex;
   align-items: baseline;
-  gap: 1ch;
+}
+
+.fam-max {
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
 }
 
 .fam-slot {
