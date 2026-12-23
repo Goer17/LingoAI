@@ -1,8 +1,17 @@
 <template>
   <div class="quiz-page">
+    <div v-if="!showSummary && quizStore.session" class="quiz-timer-corner" aria-label="Elapsed time">
+      <Clock :size="14" />
+      <span>{{ formattedTotalTime }}</span>
+    </div>
+
     <section v-if="showSummary" class="quiz-summary card">
       <p class="eyebrow">Session Complete</p>
       <h1>[{{ score }} / {{ total }}]</h1>
+      <p v-if="totalElapsedMs > 0" class="quiz-summary-stats">
+        <Clock :size="14" />
+        <span>{{ formattedTotalTime }}</span>
+      </p>
       <p class="subtle-copy">
         {{ quizStore.session?.sourceType === 'mistake_review'
           ? 'Mistake review complete. Solved items have been cleared from your mistake notebook.'
@@ -97,6 +106,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
+import { Clock } from 'lucide-vue-next';
 import QuizCard from '@/components/QuizCard.vue';
 import QuizChatBox from '@/components/QuizChatBox.vue';
 import SentenceDetailPanel from '@/components/SentenceDetailPanel.vue';
@@ -153,6 +163,62 @@ const judgePolished = ref('');
 const tutorChatRef = ref<{ focusInput: () => void } | null>(null);
 const quizCardRef = ref<{ focusNextControl: () => void } | null>(null);
 
+const TIMER_KEY_PREFIX = 'lingoai-quiz-timer:';
+const totalElapsedMs = ref(0);
+let timerTickHandle: ReturnType<typeof setInterval> | null = null;
+let lastTickAt = 0;
+
+function formatMmSs(ms: number) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(totalSec / 60);
+  const seconds = totalSec % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function loadStoredTimer(sessionId: string) {
+  try {
+    const raw = window.localStorage.getItem(`${TIMER_KEY_PREFIX}${sessionId}`);
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function persistTimer(sessionId: string | undefined) {
+  if (!sessionId) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(`${TIMER_KEY_PREFIX}${sessionId}`, String(Math.round(totalElapsedMs.value)));
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+}
+
+function tickTimer() {
+  const now = Date.now();
+  const delta = lastTickAt > 0 ? Math.min(now - lastTickAt, 2000) : 0;
+  lastTickAt = now;
+
+  const session = quizStore.session;
+  if (!session || session.completed || document.hidden || delta <= 0) {
+    return;
+  }
+
+  totalElapsedMs.value += delta;
+  persistTimer(session.id);
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) {
+    persistTimer(quizStore.session?.id);
+    lastTickAt = 0;
+  } else {
+    lastTickAt = Date.now();
+  }
+}
+
 onMounted(async () => {
   const unlock = () => {
     if (soundEnabled.value) {
@@ -162,6 +228,10 @@ onMounted(async () => {
   window.addEventListener('pointerdown', unlock, { once: true, passive: true });
   window.addEventListener('keydown', unlock, { once: true });
   window.addEventListener('keydown', handleQuizKeydown);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+
+  lastTickAt = Date.now();
+  timerTickHandle = setInterval(tickTimer, 500);
 
   void settingsStore.fetchSettings().catch(() => undefined);
 
@@ -169,6 +239,7 @@ onMounted(async () => {
 });
 
 async function loadQuizSession(sessionId: string) {
+  persistTimer(quizStore.session?.id);
   error.value = '';
   feedback.value = '';
   awaitingNext.value = false;
@@ -181,6 +252,8 @@ async function loadQuizSession(sessionId: string) {
   judgePolished.value = '';
   currentFamiliarityChange.value = null;
   regeneratingQuestionIds.value = new Set();
+  totalElapsedMs.value = loadStoredTimer(sessionId);
+  lastTickAt = Date.now();
   if (quizStore.session?.id !== sessionId) {
     quizStore.clear();
   }
@@ -208,7 +281,13 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  persistTimer(quizStore.session?.id);
+  if (timerTickHandle) {
+    clearInterval(timerTickHandle);
+    timerTickHandle = null;
+  }
   window.removeEventListener('keydown', handleQuizKeydown);
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
 });
 
 const currentIndex = computed(() => quizStore.session?.currentIndex ?? 0);
@@ -217,6 +296,7 @@ const total = computed(() => quizStore.session?.questions.length ?? 0);
 const completed = computed(() => Boolean(quizStore.session?.completed));
 const showSummary = computed(() => completed.value && !awaitingNext.value);
 const score = computed(() => quizStore.session?.answers.filter((item) => item.isCorrect).length ?? 0);
+const formattedTotalTime = computed(() => formatMmSs(totalElapsedMs.value));
 const displayQuestion = computed(() => (
   awaitingNext.value || submitting.value ? frozenQuestion.value ?? currentQuestion.value : currentQuestion.value
 ));
@@ -351,6 +431,9 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
     judgeReason.value = answerRecord.reason ?? '';
     judgePolished.value = answerRecord.corrected ?? '';
 
+    if (data.session.completed) {
+      persistTimer(data.session.id);
+    }
     const isCorrect = Boolean(answerRecord.isCorrect);
     feedbackIsCorrect.value = isCorrect;
     feedback.value = data.session.completed
