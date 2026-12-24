@@ -444,6 +444,7 @@ select:focus {
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.72);
   color: var(--text);
+  text-align: left;
 }
 
 .delete-action.confirm {
@@ -459,6 +460,7 @@ select:focus {
 
 .familiarity-pill,
 .count-chip {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
