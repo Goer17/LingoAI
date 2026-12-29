@@ -183,3 +183,24 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_reading_articles_category ON reading_articles (category_id, updated_at DESC);
   CREATE INDEX IF NOT EXISTS idx_reading_marks_article ON reading_marks (article_id, paragraph_index ASC, start_offset ASC);
 `);
+
+// Legacy databases created before the payload_json refactor still carry NOT NULL
+// columns (`base_url`, `api_key`, etc.) without defaults on `settings`, causing
+// INSERT ... ON CONFLICT(id) DO UPDATE to fail with NOT NULL constraint errors.
+const settingsColumns = (db.prepare('PRAGMA table_info(settings)').all() as Array<{ name: string }>)
+  .map((col) => col.name);
+if (settingsColumns.includes('base_url')) {
+  db.exec(`
+    BEGIN;
+    CREATE TABLE settings_migrated (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT
+    );
+    INSERT INTO settings_migrated (id, payload_json, updated_at)
+    SELECT id, payload_json, updated_at FROM settings;
+    DROP TABLE settings;
+    ALTER TABLE settings_migrated RENAME TO settings;
+    COMMIT;
+  `);
+}
