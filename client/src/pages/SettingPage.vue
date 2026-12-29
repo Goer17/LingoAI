@@ -3,10 +3,6 @@
     <header class="settings-hero card">
       <p class="eyebrow">Configuration</p>
       <h1>Model Providers</h1>
-      <p class="subtle-copy">
-        Manage the model endpoints used across LingoAI. Add as many entries as you like to each category, activate the ones you want to use, and drag active entries to set their priority.
-        Every call tries models from top to bottom and falls back to the next one when it fails.
-      </p>
       <div class="settings-meta">
         <span class="settings-meta-label">{{ settings.saving ? 'Status' : 'Last saved' }}</span>
         <span class="settings-meta-value">
@@ -50,7 +46,6 @@
 
       <div v-if="expanded[group.key]" class="model-category-body">
         <div class="model-category-toolbar">
-          <p class="muted-text">{{ group.description }}</p>
           <button
             class="button button-secondary"
             type="button"
@@ -152,16 +147,12 @@
         <span class="model-category-icon" v-html="MORE_ICON"></span>
         <div class="more-card-title">
           <h2>More</h2>
-          <p class="subtle-copy">Additional app settings.</p>
         </div>
       </header>
       <div class="more-settings">
         <div class="more-setting-row">
           <div class="more-setting-text">
             <strong>Image Auto Generation</strong>
-            <p class="subtle-copy">
-              When enabled, each new vocabulary word you add is queued to automatically generate an image for its example sentences (uses the active image model).
-            </p>
           </div>
           <label class="toggle">
             <input
@@ -177,9 +168,6 @@
         <div class="more-setting-row">
           <div class="more-setting-text">
             <strong>Vocabulary Quiz Max Questions</strong>
-            <p class="subtle-copy">
-              Maximum number of questions in each generated vocabulary quiz (1-50).
-            </p>
           </div>
           <input
             class="more-setting-input"
@@ -195,9 +183,6 @@
         <div class="more-setting-row">
           <div class="more-setting-text">
             <strong>Listening Quiz Max Questions</strong>
-            <p class="subtle-copy">
-              Maximum number of questions in each generated listening quiz (1-50).
-            </p>
           </div>
           <input
             class="more-setting-input"
@@ -213,9 +198,6 @@
         <div class="more-setting-row">
           <div class="more-setting-text">
             <strong>Expression Practice Questions</strong>
-            <p class="subtle-copy">
-              How many translation questions each practice round generates (1-50).
-            </p>
           </div>
           <input
             class="more-setting-input"
@@ -231,9 +213,6 @@
         <div class="more-setting-row">
           <div class="more-setting-text">
             <strong>Quiz Answer Sounds</strong>
-            <p class="subtle-copy">
-              Play a short sound when a quiz answer is submitted: a rising cue for correct answers and a low cue for wrong ones.
-            </p>
           </div>
           <label class="toggle">
             <input
@@ -249,9 +228,6 @@
         <div class="more-setting-row">
           <div class="more-setting-text">
             <strong>Daily Auto Quiz</strong>
-            <p class="subtle-copy">
-              When enabled, daily quizzes are generated automatically every day at 06:00: one vocabulary quiz, one combined listening quiz (Default topic + the topic with the lowest average familiarity), and one expression practice round.
-            </p>
           </div>
           <label class="toggle">
             <input
@@ -276,7 +252,6 @@
           <span class="modal-head-icon" aria-hidden="true" v-html="editingGroup?.icon ?? ''"></span>
           <div class="modal-head-text">
             <h2>Edit {{ editingGroup?.title }}</h2>
-            <p class="subtle-copy">{{ editingGroup?.description }}</p>
           </div>
         </header>
 
@@ -315,7 +290,6 @@
               rows="3"
               placeholder='{"temperature": 0.5, "max_tokens": 200}'
             />
-            <p class="field-hint">Optional JSON key-values merged into every request body.</p>
           </label>
         </div>
 
@@ -360,7 +334,6 @@ interface CategoryGroup {
   key: SettingsModelCategoryKey;
   title: string;
   shortLabel: string;
-  description: string;
   modelPlaceholder: string;
   icon: string;
 }
@@ -378,7 +351,6 @@ const categoryGroups: CategoryGroup[] = [
     key: 'language',
     title: 'Language Model',
     shortLabel: 'language',
-    description: 'Powers search, tutoring chat, quiz generation, and expression drills.',
     modelPlaceholder: 'e.g. gpt-5.4',
     icon: LANGUAGE_ICON,
   },
@@ -386,7 +358,6 @@ const categoryGroups: CategoryGroup[] = [
     key: 'audio',
     title: 'Audio Model',
     shortLabel: 'audio',
-    description: 'Text-to-speech model used for pronunciation and listening drills.',
     modelPlaceholder: 'e.g. tts-1-hd',
     icon: AUDIO_ICON,
   },
@@ -394,7 +365,6 @@ const categoryGroups: CategoryGroup[] = [
     key: 'image',
     title: 'Image Generation Model',
     shortLabel: 'image',
-    description: 'Generates illustrations for vocabulary example sentences and quiz hint images (1024×1024, realistic style).',
     modelPlaceholder: 'e.g. dall-e-3',
     icon: IMAGE_ICON,
   },

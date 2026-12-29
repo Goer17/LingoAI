@@ -1069,7 +1069,7 @@ select:focus {
 
 .model-category-toolbar {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: 1rem;
 }
