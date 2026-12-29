@@ -53,9 +53,6 @@
       <div ref="scrollRef" class="tutor-messages">
         <div v-if="messages.length === 0" class="tutor-empty">
           <p class="tutor-empty-title">Talk to your English tutor</p>
-          <p class="subtle-copy">
-            Ask a question, review your weakest words, add an example sentence to a listening topic, or have a quiz generated.
-          </p>
           <div class="tutor-suggestions">
             <button
               v-for="suggestion in suggestions"
@@ -115,7 +112,6 @@
           @keydown.enter.exact.prevent="handleSend"
         />
         <div class="tutor-composer-actions">
-          <span class="subtle-copy">Enter to send · Shift+Enter for a new line</span>
           <button class="button button-primary" type="submit" :disabled="sending || !draft.trim()">
             {{ sending ? 'Replying...' : 'Send' }}
           </button>

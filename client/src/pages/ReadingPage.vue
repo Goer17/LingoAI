@@ -195,7 +195,7 @@
         </template>
 
         <div v-else class="reading-empty">
-          <p class="empty-copy">Pick an article on the left, or press + on a category to add one.</p>
+          <p class="empty-copy">No article selected.</p>
         </div>
       </article>
 
@@ -210,7 +210,7 @@
         </div>
 
         <p v-if="store.marks.length === 0" class="empty-copy reading-rail-empty">
-          Select text in the article, then highlight or underline it. Drag a card into the chat to quote it.
+          No highlights yet.
         </p>
 
         <div class="reading-mark-list">
@@ -253,7 +253,7 @@
 
         <div ref="chatBodyRef" class="reading-chat-body">
           <p v-if="!chatMessages.length && !store.streaming" class="empty-copy">
-            Ask about meaning, grammar or the argument. Drag a mark in to ground the answer.
+            No messages yet.
           </p>
 
           <div v-for="message in chatMessages" :key="message.id" class="chat-bubble" :class="message.role">
@@ -298,7 +298,6 @@
           />
 
           <div class="reading-composer-actions">
-            <span class="muted-text">Enter to send · Shift+Enter newline</span>
             <button
               class="button button-primary reading-mini"
               type="button"

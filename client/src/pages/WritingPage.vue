@@ -139,7 +139,7 @@
 
         <div v-else class="expression-empty">
           <p class="empty-copy">
-            Select a title on the left, or add one to start writing.
+            No note selected.
           </p>
         </div>
       </section>

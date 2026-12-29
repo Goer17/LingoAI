@@ -126,7 +126,6 @@
     <div v-else class="placeholder-panel">
       <p class="eyebrow">Details</p>
       <h2>Select a word</h2>
-      <p class="subtle-copy">The right panel will show meanings, notes, audio, and tutor chat.</p>
     </div>
   </section>
 </template>
