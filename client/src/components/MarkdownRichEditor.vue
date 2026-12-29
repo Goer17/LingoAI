@@ -239,7 +239,7 @@ const editor = useEditor({
     NoteImage,
     ActiveHeading,
     Placeholder.configure({
-      placeholder: 'Write in Markdown — headings, lists, quotes, or paste images with Ctrl+V.',
+      placeholder: 'Write in Markdown…',
       showOnlyWhenEditable: true,
       showOnlyCurrent: false,
     }),
