@@ -12,11 +12,7 @@
         <Clock :size="14" />
         <span>{{ formattedTotalTime }}</span>
       </p>
-      <p class="subtle-copy">
-        {{ quizStore.session?.sourceType === 'mistake_review'
-          ? 'Mistake review complete. Solved items have been cleared from your mistake notebook.'
-          : 'Familiarity has been updated based on your answers.' }}
-      </p>
+
       <RouterLink class="button button-primary" to="/tasks">Back to Tasks</RouterLink>
     </section>
 

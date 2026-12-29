@@ -6,17 +6,7 @@
         {{ question.type === 'fill_blank' ? 'Fill in the Blank' : (question.type === 'translation' ? 'Translation' : 'Listening') }}
       </span>
     </div>
-    <p class="quiz-instruction">
-      <template v-if="question.type === 'translation'">
-        Translate this sentence into English.
-      </template>
-      <template v-else-if="question.type === 'fill_blank'">
-        Complete the missing word. Keep the original spelling.
-      </template>
-      <template v-else>
-        Listen to the sentence and type the missing part.
-      </template>
-    </p>
+
     <img
       v-if="question.type === 'fill_blank' && question.imageUrl"
       :src="question.imageUrl"
@@ -27,7 +17,6 @@
       v-if="canRegenerateImage"
       class="quiz-image-regen"
     >
-      <span class="quiz-image-regen-copy">Think this image doesn't fit? Want to regenerate it?</span>
       <button
         class="button button-secondary button-tight quiz-image-regen-button"
         type="button"
