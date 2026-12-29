@@ -8,8 +8,10 @@
         Every call tries models from top to bottom and falls back to the next one when it fails.
       </p>
       <div class="settings-meta">
-        <span class="settings-meta-label">Last saved</span>
-        <span class="settings-meta-value">{{ settings.form.updatedAt ? formatDate(settings.form.updatedAt) : 'Not saved yet' }}</span>
+        <span class="settings-meta-label">{{ settings.saving ? 'Status' : 'Last saved' }}</span>
+        <span class="settings-meta-value">
+          {{ settings.saving ? 'Saving...' : (settings.form.updatedAt ? formatDate(settings.form.updatedAt) : 'Not saved yet') }}
+        </span>
       </div>
     </header>
 
@@ -165,6 +167,7 @@
             <input
               type="checkbox"
               v-model="settings.form.autoImageGeneration"
+              @change="persistNow"
             />
             <span class="toggle-track" aria-hidden="true"></span>
             <span class="toggle-label">{{ settings.form.autoImageGeneration ? 'On' : 'Off' }}</span>
@@ -184,6 +187,8 @@
             min="1"
             max="50"
             v-model.number="settings.form.quizMaxQuestions!.vocabulary"
+            @input="scheduleNumberSave"
+            @change="commitNumberSettings"
           />
         </div>
 
@@ -200,6 +205,8 @@
             min="1"
             max="50"
             v-model.number="settings.form.quizMaxQuestions!.listening"
+            @input="scheduleNumberSave"
+            @change="commitNumberSettings"
           />
         </div>
 
@@ -216,6 +223,8 @@
             min="1"
             max="50"
             v-model.number="settings.form.expressionMaxQuestions"
+            @input="scheduleNumberSave"
+            @change="commitNumberSettings"
           />
         </div>
 
@@ -230,6 +239,7 @@
             <input
               type="checkbox"
               v-model="settings.form.quizFeedbackSound"
+              @change="persistNow"
             />
             <span class="toggle-track" aria-hidden="true"></span>
             <span class="toggle-label">{{ settings.form.quizFeedbackSound ? 'On' : 'Off' }}</span>
@@ -247,6 +257,7 @@
             <input
               type="checkbox"
               v-model="settings.form.autoDailyQuiz"
+              @change="persistNow"
             />
             <span class="toggle-track" aria-hidden="true"></span>
             <span class="toggle-label">{{ settings.form.autoDailyQuiz ? 'On' : 'Off' }}</span>
@@ -254,20 +265,6 @@
         </div>
       </div>
     </article>
-
-    <footer class="settings-actions">
-      <p class="subtle-copy">
-        Active models are written to the server when you save.
-      </p>
-      <button
-        class="button button-primary"
-        type="button"
-        :disabled="settings.saving || !settings.loaded"
-        @click="save"
-      >
-        {{ settings.saving ? 'Saving...' : 'Save Settings' }}
-      </button>
-    </footer>
 
     <div
       v-if="editing && editingDraft"
@@ -336,7 +333,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 import { api } from '@/services/api';
 import type {
@@ -412,15 +409,30 @@ const expanded = reactive<Record<SettingsModelCategoryKey, boolean>>({
 const editing = ref<{ key: SettingsModelCategoryKey; id: string } | null>(null);
 const editingDraft = ref<SettingsModelEntry | null>(null);
 const editingGroup = ref<CategoryGroup | null>(null);
+const editingIsNew = ref(false);
+
+let numberSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function normalizeAllCategories() {
+  for (const key of Object.keys(settings.form.models) as SettingsModelCategoryKey[]) {
+    normalizeCategoryOrder(settings.form.models[key]);
+  }
+}
 
 onMounted(async () => {
   try {
     await settings.fetchSettings();
-    for (const key of Object.keys(settings.form.models) as SettingsModelCategoryKey[]) {
-      normalizeCategoryOrder(settings.form.models[key]);
-    }
+    normalizeAllCategories();
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to load settings.';
+  }
+});
+
+onBeforeUnmount(() => {
+  if (numberSaveTimer) {
+    clearTimeout(numberSaveTimer);
+    numberSaveTimer = null;
+    void commitNumberSettings();
   }
 });
 
@@ -482,20 +494,18 @@ function createEntryId(): string {
 }
 
 function addEntry(key: SettingsModelCategoryKey) {
-  const category = getCategory(key);
-  const entry: SettingsModelEntry = {
-    id: createEntryId(),
+  const id = createEntryId();
+  expanded[key] = true;
+  editingIsNew.value = true;
+  editing.value = { key, id };
+  editingDraft.value = {
+    id,
     baseUrl: '',
     apiKey: '',
     model: '',
     extraBody: '',
   };
-  category.entries.push(entry);
-  if (category.activeIds.length === 0) {
-    category.activeIds = [entry.id];
-  }
-  expanded[key] = true;
-  openEdit(key, entry.id);
+  editingGroup.value = categoryGroups.find((g) => g.key === key) ?? null;
   message.value = '';
 }
 
@@ -509,6 +519,7 @@ function removeEntry(key: SettingsModelCategoryKey, id: string) {
   if (category.activeIds.includes(id)) {
     category.activeIds = category.activeIds.filter((activeId) => activeId !== id);
   }
+  void persistNow();
 }
 
 /**
@@ -526,6 +537,7 @@ function toggleActive(key: SettingsModelCategoryKey, id: string) {
       const [removed] = category.entries.splice(index, 1);
       category.entries.push(removed);
     }
+    void persistNow();
     return;
   }
 
@@ -540,6 +552,7 @@ function toggleActive(key: SettingsModelCategoryKey, id: string) {
       category.entries.splice(firstInactive, 0, removed);
     }
   }
+  void persistNow();
 }
 
 // Drag & drop reordering of active models. Inactive models are never
@@ -598,6 +611,7 @@ function reorderActive(key: SettingsModelCategoryKey, sourceId: string, targetId
   category.activeIds = activeIds;
 
   normalizeCategoryOrder(category);
+  void persistNow();
 }
 
 function clearMaskedKey(entry: SettingsModelEntry) {
@@ -611,6 +625,7 @@ function openEdit(key: SettingsModelCategoryKey, id: string) {
   if (!entry) {
     return;
   }
+  editingIsNew.value = false;
   editing.value = { key, id };
   editingDraft.value = { ...entry };
   editingGroup.value = categoryGroups.find((g) => g.key === key) ?? null;
@@ -620,6 +635,7 @@ function closeEdit() {
   editing.value = null;
   editingDraft.value = null;
   editingGroup.value = null;
+  editingIsNew.value = false;
 }
 
 function applyEdit() {
@@ -627,7 +643,19 @@ function applyEdit() {
     return;
   }
   const { key, id } = editing.value;
-  const entry = getCategory(key).entries.find((item) => item.id === id);
+  const category = getCategory(key);
+  if (editingIsNew.value) {
+    category.entries.push({ ...editingDraft.value });
+    if (category.activeIds.length === 0) {
+      category.activeIds = [id];
+    }
+    normalizeCategoryOrder(category);
+    closeEdit();
+    void persistNow();
+    return;
+  }
+
+  const entry = category.entries.find((item) => item.id === id);
   if (!entry) {
     closeEdit();
     return;
@@ -637,14 +665,59 @@ function applyEdit() {
   entry.model = editingDraft.value.model;
   entry.extraBody = editingDraft.value.extraBody;
   closeEdit();
+  void persistNow();
 }
 
-async function save() {
+function isValidCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 50;
+}
+
+function clampCount(value: unknown, fallback: number): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.min(50, Math.max(1, num));
+}
+
+function scheduleNumberSave() {
+  if (numberSaveTimer) {
+    clearTimeout(numberSaveTimer);
+  }
+  numberSaveTimer = setTimeout(() => {
+    numberSaveTimer = null;
+    if (
+      isValidCount(settings.form.quizMaxQuestions?.vocabulary)
+      && isValidCount(settings.form.quizMaxQuestions?.listening)
+      && isValidCount(settings.form.expressionMaxQuestions)
+    ) {
+      void persistNow();
+    }
+  }, 500);
+}
+
+function commitNumberSettings() {
+  if (numberSaveTimer) {
+    clearTimeout(numberSaveTimer);
+    numberSaveTimer = null;
+  }
+  if (!settings.loaded) {
+    return;
+  }
+  if (settings.form.quizMaxQuestions) {
+    settings.form.quizMaxQuestions.vocabulary = clampCount(settings.form.quizMaxQuestions.vocabulary, 10);
+    settings.form.quizMaxQuestions.listening = clampCount(settings.form.quizMaxQuestions.listening, 10);
+  }
+  settings.form.expressionMaxQuestions = clampCount(settings.form.expressionMaxQuestions, 20);
+  void persistNow();
+}
+
+async function persistNow() {
+  if (!settings.loaded) {
+    return;
+  }
   message.value = '';
   error.value = '';
   try {
     await settings.saveSettings();
-    message.value = 'Settings saved.';
+    normalizeAllCategories();
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to save settings.';
   }

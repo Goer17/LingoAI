@@ -41,6 +41,9 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
+  let savePromise: Promise<void> | null = null;
+  let dirtyAfterSave = false;
+
   async function saveSettings() {
     // Never write defaults: a form that has not loaded yet would reset every
     // setting to its hard-coded initial value.
@@ -48,13 +51,28 @@ export const useSettingsStore = defineStore('settings', () => {
       await fetchSettings();
     }
 
-    saving.value = true;
-    try {
-      const { updatedAt: _ignored, ...payload } = form;
-      applyData(await api.saveSettings(payload));
-    } finally {
-      saving.value = false;
+    if (savePromise) {
+      dirtyAfterSave = true;
+      return savePromise;
     }
+
+    saving.value = true;
+    savePromise = (async () => {
+      try {
+        do {
+          dirtyAfterSave = false;
+          const { updatedAt: _ignored, ...payload } = form;
+          const saved = await api.saveSettings(payload);
+          if (!dirtyAfterSave) {
+            applyData(saved);
+          }
+        } while (dirtyAfterSave);
+      } finally {
+        saving.value = false;
+        savePromise = null;
+      }
+    })();
+    return savePromise;
   }
 
   return {
