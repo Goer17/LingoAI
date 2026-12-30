@@ -393,7 +393,7 @@ async function submit(payload?: { response: string; blankAnswers: string[] }) {
   }
 
   const question = currentQuestion.value;
-  const response = question?.type === 'listening' && payload?.response
+  const response = payload?.response
     ? payload.response.trim()
     : answer.value.trim();
   if (!question || !response) {

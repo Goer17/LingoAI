@@ -108,7 +108,10 @@ export interface FamiliarityChange {
 }
 
 /** A question before it is stored in a session (no id yet). */
-export type QuizDraftQuestion = Omit<QuizQuestion, 'id' | 'mistakeId'>;
+export type QuizDraftQuestion = Omit<QuizQuestion, 'id' | 'mistakeId'> & {
+  /** Model-supplied per-blank answers for split fill-in-the-blank phrases; resolved into `blanks`. */
+  blankAnswers?: string[];
+};
 
 export interface QuizSession {
   id: string;

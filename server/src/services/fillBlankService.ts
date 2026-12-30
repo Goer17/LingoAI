@@ -1,6 +1,6 @@
 import { createRepairFillBlankPrompt } from '../prompts/repairFillBlankPrompt.js';
 import { generateFillBlankRepair } from './ai/llm.js';
-import type { QuizDraftQuestion } from '../types/models.js';
+import type { QuizBlank, QuizDraftQuestion } from '../types/models.js';
 import { collapseSpaces as normalizeSpaces, escapeRegExp } from '../utils/text.js';
 
 /**
@@ -142,19 +142,216 @@ function normalizeUnique(values: string[]) {
   return output;
 }
 
+const PLACEHOLDER_PATTERN = /(?:\s*\b(?:someone's|somebody's|one's|someone|somebody|something|sb's|sb|sth)\b\s*)+/i;
+
+function buildMaskFromBlanks(sentence: string, blanks: QuizBlank[]) {
+  const sorted = blanks.slice().sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  let output = '';
+  for (const blank of sorted) {
+    output += sentence.slice(cursor, blank.start);
+    output += '[BLANK]';
+    cursor = blank.end;
+  }
+  output += sentence.slice(cursor);
+  return output;
+}
+
+/**
+ * Resolve a multi-[BLANK] `maskedSentence` + `blankAnswers` into exact
+ * character offsets inside `sentence`. Returns null if the segments do not
+ * rebuild `sentence` cleanly.
+ */
+export function extractMultiBlanksFromMask(
+  sentence: string,
+  maskedSentence: string,
+  rawBlankAnswers?: string[],
+  fallbackAnswer?: string,
+): QuizBlank[] | null {
+  const segments = maskedSentence.split('[BLANK]');
+  const blankCount = segments.length - 1;
+  if (blankCount < 2) {
+    return null;
+  }
+
+  let answers = rawBlankAnswers?.map(normalizeSpaces).filter(Boolean);
+  if (!answers || answers.length !== blankCount) {
+    const splitFallback = fallbackAnswer?.split(/\s*\.\.\.\s*/).map(normalizeSpaces).filter(Boolean);
+    if (splitFallback && splitFallback.length === blankCount) {
+      answers = splitFallback;
+    } else {
+      return null;
+    }
+  }
+
+  let rebuilt = segments[0];
+  for (let i = 0; i < blankCount; i += 1) {
+    rebuilt += answers[i] + segments[i + 1];
+  }
+  if (normalizeSpaces(rebuilt).toLowerCase() !== normalizeSpaces(sentence).toLowerCase()) {
+    return null;
+  }
+
+  let pattern = '^';
+  for (let i = 0; i < segments.length; i += 1) {
+    pattern += escapeRegExp(segments[i]).replace(/\s+/g, '\\s+');
+    if (i < blankCount) {
+      pattern += `(${escapeRegExp(answers[i]).replace(/\s+/g, '\\s+')})`;
+    }
+  }
+  pattern += '$';
+
+  const match = sentence.match(new RegExp(pattern, 'id'));
+  const indices = match?.indices;
+  if (!match || !indices || indices.length !== blankCount + 1) {
+    return null;
+  }
+
+  const blanks: QuizBlank[] = [];
+  for (let i = 1; i <= blankCount; i += 1) {
+    const range = indices[i];
+    if (!range) {
+      return null;
+    }
+    const [start, end] = range;
+    blanks.push({ start, end, answer: sentence.slice(start, end) });
+  }
+  return blanks;
+}
+
+function buildPartPattern(part: string, allowInflection: boolean) {
+  const words = normalizeSpaces(part).split(/\s+/);
+  return words.map((word, idx) => {
+    const lower = word.toLowerCase();
+    if (idx === 0 && allowInflection) {
+      if (lower === 'be') {
+        return '(?:am|is|are|was|were|been|being|be)';
+      }
+      const esc = escapeRegExp(word);
+      const variants = [esc, `${esc}s`, `${esc}es`, `${esc}ed`, `${esc}ing`];
+      if (lower.endsWith('e') && word.length > 2) {
+        const stem = escapeRegExp(word.slice(0, -1));
+        variants.push(`${esc}d`, `${stem}ing`);
+      } else if (lower.endsWith('y') && word.length > 2) {
+        const stem = escapeRegExp(word.slice(0, -1));
+        variants.push(`${stem}ies`, `${stem}ied`);
+      }
+      return `(?:${variants.join('|')})`;
+    }
+    return escapeRegExp(word);
+  }).join('\\s+');
+}
+
+/**
+ * Deterministic fallback for placeholder phrases like "hold someone accountable"
+ * or "further someone's studies" when the LLM returned a single blank swallowing
+ * the variable object/possessive words.
+ */
+export function trySplitPlaceholderPhrase(
+  word: string,
+  sentence: string,
+): { blanks: QuizBlank[]; maskedSentence: string; answer: string } | null {
+  if (!PLACEHOLDER_PATTERN.test(word)) {
+    return null;
+  }
+
+  const parts = word
+    .split(PLACEHOLDER_PATTERN)
+    .map(normalizeSpaces)
+    .filter(Boolean);
+  if (parts.length < 2) {
+    return null;
+  }
+
+  // Match each fixed phrase segment separated by 1..6 visible filler words.
+  const pattern = parts
+    .map((part, idx) => `\\b(${buildPartPattern(part, idx === 0)})\\b`)
+    .join('\\s+\\S+(?:\\s+\\S+){0,5}?\\s+');
+
+  const match = sentence.match(new RegExp(pattern, 'id'));
+  const indices = match?.indices;
+  if (!match || !indices || indices.length !== parts.length + 1) {
+    return null;
+  }
+
+  const blanks: QuizBlank[] = [];
+  for (let i = 1; i <= parts.length; i += 1) {
+    const range = indices[i];
+    if (!range) {
+      return null;
+    }
+    const [start, end] = range;
+    blanks.push({ start, end, answer: sentence.slice(start, end) });
+  }
+
+  return {
+    blanks,
+    maskedSentence: buildMaskFromBlanks(sentence, blanks),
+    answer: blanks.map((blank) => blank.answer).join(' ... '),
+  };
+}
+
 export async function ensureFillBlankMaskedSentence(question: QuizDraftQuestion): Promise<QuizDraftQuestion> {
   if (question.type !== 'fill_blank') {
     return question;
   }
 
-  const sentence = normalizeSpaces(question.sentence);
-  const answer = normalizeSpaces(question.answer);
-  const normalizedVariants = normalizeUnique([answer, ...(question.answerVariants ?? [])]);
-  const normalizedCandidates = normalizeUnique(question.candidates ?? normalizedVariants);
+  const { blankAnswers: draftBlankAnswers, ...baseQuestion } = question;
+  const sentence = normalizeSpaces(baseQuestion.sentence);
+  const answer = normalizeSpaces(baseQuestion.answer);
+
+  if (baseQuestion.blanks && baseQuestion.blanks.length >= 2) {
+    const sorted = baseQuestion.blanks.slice().sort((a, b) => a.start - b.start);
+    const joined = sorted.map((blank) => blank.answer).join(' ... ');
+    return {
+      ...baseQuestion,
+      sentence,
+      answer: joined,
+      maskedSentence: buildMaskFromBlanks(sentence, sorted),
+      blanks: sorted,
+      answerVariants: normalizeUnique([joined, ...(baseQuestion.answerVariants ?? [])]),
+      candidates: normalizeUnique(baseQuestion.candidates ?? [joined]),
+    };
+  }
+
+  const modelMask = baseQuestion.maskedSentence ? normalizeSpaces(baseQuestion.maskedSentence) : '';
+  if (modelMask) {
+    const multiBlanks = extractMultiBlanksFromMask(sentence, modelMask, draftBlankAnswers, answer);
+    if (multiBlanks) {
+      const joined = multiBlanks.map((blank) => blank.answer).join(' ... ');
+      return {
+        ...baseQuestion,
+        sentence,
+        answer: joined,
+        maskedSentence: modelMask,
+        blanks: multiBlanks,
+        answerVariants: normalizeUnique([joined]),
+        candidates: [joined],
+      };
+    }
+  }
+
+  // If the target phrase has a placeholder (someone / something / one's / ...)
+  // and the model returned a single blank swallowing the filler words, split it.
+  const deterministicSplit = trySplitPlaceholderPhrase(baseQuestion.word, sentence);
+  if (deterministicSplit) {
+    return {
+      ...baseQuestion,
+      sentence,
+      answer: deterministicSplit.answer,
+      maskedSentence: deterministicSplit.maskedSentence,
+      blanks: deterministicSplit.blanks,
+      answerVariants: [deterministicSplit.answer],
+      candidates: [deterministicSplit.answer],
+    };
+  }
+
+  const normalizedVariants = normalizeUnique([answer, ...(baseQuestion.answerVariants ?? [])]);
+  const normalizedCandidates = normalizeUnique(baseQuestion.candidates ?? normalizedVariants);
 
   const candidates = normalizedCandidates.length > 0 ? normalizedCandidates : normalizedVariants;
   const withMask = (maskedSentence: string | undefined): QuizDraftQuestion => ({
-    ...question,
+    ...baseQuestion,
     sentence,
     answer,
     maskedSentence,
@@ -162,7 +359,6 @@ export async function ensureFillBlankMaskedSentence(question: QuizDraftQuestion)
     candidates,
   });
 
-  const modelMask = question.maskedSentence ? normalizeSpaces(question.maskedSentence) : '';
   if (modelMask && isValidModelMaskedSentence(sentence, modelMask, answer)) {
     return withMask(modelMask);
   }

@@ -100,7 +100,7 @@ async function rebuildFromExamples(drafts: QuizDraftQuestion[], chunk: Vocabular
     return drafts;
   }
 
-  let extracted: Array<{ answer: string; maskedSentence?: string }> = [];
+  let extracted: Array<{ answer: string; maskedSentence?: string; blankAnswers?: string[] }> = [];
   try {
     extracted = (await generateExampleFillBlank(createExampleFillBlankPrompt(targets.map((target) => ({
       word: target.entry.text,
@@ -123,6 +123,7 @@ async function rebuildFromExamples(drafts: QuizDraftQuestion[], chunk: Vocabular
       sentence: target.sentence,
       answer,
       maskedSentence: payload?.answer?.trim() ? payload.maskedSentence?.trim() || undefined : undefined,
+      blankAnswers: payload?.blankAnswers?.length ? payload.blankAnswers : undefined,
     };
   });
   return rebuilt;

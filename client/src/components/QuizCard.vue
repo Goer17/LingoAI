@@ -224,7 +224,8 @@ const maskedSentence = computed(() => {
 });
 
 const sortedListeningBlanks = computed(() => (
-  props.question?.type === 'listening' && Array.isArray(props.question.blanks)
+  (props.question?.type === 'listening' || props.question?.type === 'fill_blank')
+  && Array.isArray(props.question.blanks)
     ? props.question.blanks.slice().sort((a, b) => a.start - b.start)
     : []
 ));
@@ -242,7 +243,7 @@ const displayListeningAnswers = computed(() => {
 });
 const showListeningCorrection = computed(() => (
   props.awaitingNext
-  && props.question?.type === 'listening'
+  && showInlineListeningBlanks.value
   && !props.feedbackIsCorrect
 ));
 const showFillBlankWithInlineAnswer = computed(() => (
@@ -364,6 +365,10 @@ const submitButton = ref<HTMLButtonElement | null>(null);
  */
 function focusNextControl() {
   if (!props.awaitingNext) {
+    if (showInlineListeningBlanks.value) {
+      blankRefs.value[0]?.focus();
+      return;
+    }
     editableInput.value?.focus();
     return;
   }
@@ -453,6 +458,10 @@ function buildListeningResponse() {
     return '';
   }
 
+  if (question.type === 'fill_blank') {
+    return listeningAnswers.value.map((item) => item.trim()).join(' ... ');
+  }
+
   const blanks = sortedListeningBlanks.value;
   let cursor = 0;
   let output = '';
@@ -469,6 +478,11 @@ function buildListeningResponse() {
 
 function handleSubmit() {
   if (showInlineListeningBlanks.value && !props.awaitingNext) {
+    const firstEmpty = listeningAnswers.value.findIndex((item) => !item.trim());
+    if (firstEmpty >= 0) {
+      blankRefs.value[firstEmpty]?.focus();
+      return;
+    }
     emit('submit', {
       response: buildListeningResponse(),
       blankAnswers: [...listeningAnswers.value],
@@ -508,7 +522,7 @@ function normalizeComparison(value: string) {
 }
 
 function getBlankReviewClass(index: number) {
-  if (!props.awaitingNext || props.question?.type !== 'listening') {
+  if (!props.awaitingNext || !showInlineListeningBlanks.value) {
     return '';
   }
 

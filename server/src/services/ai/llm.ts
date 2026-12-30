@@ -57,6 +57,7 @@ const quizSchema = z.object({
     sentence: z.string().min(1),
     maskedSentence: optionalString,
     answer: z.string().min(1),
+    blankAnswers: z.array(z.string().min(1)).optional(),
     answerVariants: z.array(z.string().min(1)).optional(),
     candidates: z.array(z.string().min(1)).optional(),
     ttsText: optionalString,
@@ -72,6 +73,7 @@ const exampleFillBlankSchema = z.object({
   questions: z.array(z.object({
     answer: z.string().min(1),
     maskedSentence: optionalString,
+    blankAnswers: z.array(z.string().min(1)).optional(),
   })).min(1),
 });
 
@@ -254,7 +256,9 @@ export function generateFillBlankRepair(prompt: string): Promise<{ maskedSentenc
   return requestJson(prompt, fillBlankRepairSchema);
 }
 
-export function generateExampleFillBlank(prompt: string): Promise<{ questions: Array<{ answer: string; maskedSentence?: string }> }> {
+export function generateExampleFillBlank(
+  prompt: string,
+): Promise<{ questions: Array<{ answer: string; maskedSentence?: string; blankAnswers?: string[] }> }> {
   return requestJson(prompt, exampleFillBlankSchema);
 }
 
