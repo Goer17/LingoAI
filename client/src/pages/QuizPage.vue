@@ -6,14 +6,15 @@
     </div>
 
     <section v-if="showSummary" class="quiz-summary card">
-      <p class="eyebrow">Session Complete</p>
-      <h1>[{{ score }} / {{ total }}]</h1>
-      <p v-if="totalElapsedMs > 0" class="quiz-summary-stats">
+      <p v-if="totalElapsedMs > 0" class="quiz-summary-stats" aria-label="Total time">
         <Clock :size="14" />
         <span>{{ formattedTotalTime }}</span>
       </p>
-
-      <RouterLink class="button button-primary" to="/tasks">Back to Tasks</RouterLink>
+      <p class="eyebrow">Session Complete</p>
+      <h1>[{{ score }} / {{ total }}]</h1>
+      <div class="quiz-summary-actions">
+        <RouterLink class="button button-primary" to="/tasks">Back to Tasks</RouterLink>
+      </div>
     </section>
 
     <template v-else>

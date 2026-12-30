@@ -4361,17 +4361,29 @@ select:focus {
   user-select: none;
 }
 
+.quiz-summary {
+  position: relative;
+}
+
 .quiz-summary-stats {
+  position: absolute;
+  top: 1.4rem;
+  right: 1.5rem;
+  margin: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  margin: 0.35rem auto 0.5rem;
   padding: 0.25rem 0.75rem;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--accent-soft);
+  color: var(--text);
   font-size: 0.84rem;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
+}
+
+.quiz-summary-actions {
+  margin-top: 1.25rem;
 }
